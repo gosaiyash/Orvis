@@ -1,15 +1,17 @@
 from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QLineEdit, QListWidgetItem, QPushButton, QLabel
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from orvis.ui.avatar import AvatarWidget
+from orvis.voice.controller import VoiceController
 
 class WorkerThread(QThread):
-    def __init__(self, text, router, rag, engine, tts):
+    def __init__(self, text, router, rag, engine, tts, bridge):
         super().__init__()
         self.text = text
         self.router = router
         self.rag = rag
         self.engine = engine
         self.tts = tts
+        self.bridge = bridge
         
     def run(self):
         intent_data = self.router.route(self.text)
@@ -26,6 +28,21 @@ class WorkerThread(QThread):
         if intent == "rag":
             for t in self.rag.generate_rag_stream(self.text): 
                 full_text += t
+        elif intent == "memory":
+            # Extract the actual fact to store using LLM
+            extract_prompt = "Extract the core fact or information the user wants to remember from this text. Output only the fact concisely:\n" + self.text
+            fact = self.engine.generate(self.text, system_prompt=extract_prompt).strip()
+            if not fact:
+                fact = self.text
+                
+            full_text = self.rag.save_memory(fact)
+            
+            # Since save_memory doesn't stream, we emit the tokens manually to trigger UI updates
+            self.bridge.llm_start.emit({})
+            for word in full_text.split():
+                self.bridge.llm_token.emit({"token": word + " "})
+            self.bridge.llm_end.emit({})
+            
         else:
             for t in self.engine.generate_stream(self.text, system_prompt): 
                 full_text += t
@@ -126,6 +143,7 @@ class MainWindow(QMainWindow):
         self.stt = stt
         self.bridge = bridge
         self.worker = None
+        self.config = getattr(router, "config", None)
         
         self.setWindowTitle("Orvis AI")
         self.resize(600, 800)
@@ -161,9 +179,8 @@ class MainWindow(QMainWindow):
         self.input_field = QLineEdit()
         self.input_field.setPlaceholderText("Message Orvis...")
         
-        self.mic_button = QPushButton("🎙️ Always On")
+        self.mic_button = QPushButton("🎙️ Mic")
         self.mic_button.setFixedSize(120, 50)
-        self.mic_button.setDisabled(True)
         self.mic_button.setStyleSheet("""
             QPushButton {
                 background-color: #a6e3a1;
@@ -204,12 +221,39 @@ class MainWindow(QMainWindow):
         
         # Start continuous listener
         if self.stt:
-            self.stt_worker = ContinuousListeningThread(self.stt)
-            self.stt_worker.query_received.connect(self.on_voice_query)
-            self.stt_worker.raw_text_received.connect(self.on_raw_stt)
-            self.stt_worker.wake_detected.connect(self.avatar.start_listening)
-            self.stt_worker.wake_timeout.connect(self.avatar.stop_pulse)
-            self.stt_worker.start()
+            if self.config and getattr(self.config.voice, "wake_word_enabled", False):
+                self.stt_worker = ContinuousListeningThread(self.stt)
+                self.stt_worker.query_received.connect(self.on_voice_query)
+                self.stt_worker.raw_text_received.connect(self.on_raw_stt)
+                self.stt_worker.wake_detected.connect(self.avatar.start_listening)
+                self.stt_worker.wake_timeout.connect(self.avatar.stop_pulse)
+                self.stt_worker.start()
+                
+            self.voice_controller = VoiceController(self.config, self.stt)
+            self.voice_controller.state_changed.connect(self.on_voice_state_changed)
+            self.voice_controller.query_ready.connect(self.on_voice_query)
+            self.voice_controller.message.connect(self.on_voice_message)
+            self.voice_controller.audio_level.connect(self.avatar.set_audio_level)
+            self.mic_button.clicked.connect(self.voice_controller.on_triggered)
+            
+    def on_voice_state_changed(self, state):
+        if state == "listening":
+            self.avatar.start_listening()
+            self.raw_stt_label.setText("Speech: <listening...>")
+        elif state == "thinking":
+            self.avatar.stop_pulse()
+            self.avatar.start_pulse()
+        elif state == "speaking":
+            pass
+        elif state == "idle":
+            self.avatar.stop_pulse()
+            
+    def on_voice_message(self, msg):
+        if msg == "STOP_TTS":
+            if self.tts:
+                self.tts.stop()
+        else:
+            self.raw_stt_label.setText(f"Message: {msg}")
             
     def on_raw_stt(self, text):
         self.raw_stt_label.setText(f"Speech: {text}")
@@ -238,7 +282,7 @@ class MainWindow(QMainWindow):
         self.is_thinking_placeholder = True
         
         # Start backend worker
-        self.worker = WorkerThread(text, self.router, self.rag, self.engine, self.tts)
+        self.worker = WorkerThread(text, self.router, self.rag, self.engine, self.tts, self.bridge)
         self.worker.start()
         
     def add_message(self, sender: str, text: str):
@@ -249,6 +293,8 @@ class MainWindow(QMainWindow):
         
     def on_llm_start(self, data):
         self.accumulated_text = ""
+        if hasattr(self, 'voice_controller'):
+            self.voice_controller.set_state("thinking")
         
     def on_llm_token(self, data):
         self.accumulated_text += data.get("token", "")
@@ -266,6 +312,9 @@ class MainWindow(QMainWindow):
     def on_tts_start(self, data):
         self.words_to_reveal = self.accumulated_text.split(" ")
         self.revealed_text = ""
+        
+        if hasattr(self, 'voice_controller'):
+            self.voice_controller.set_state("speaking")
         
         if self.current_response_item and getattr(self, "is_thinking_placeholder", False):
             self.current_response_item.setText("[Orvis]\n")
@@ -300,7 +349,12 @@ class MainWindow(QMainWindow):
         self.input_field.setFocus()
         self.current_response_item = None
         
+        if hasattr(self, 'voice_controller'):
+            self.voice_controller.set_state("idle")
+            
     def closeEvent(self, event):
+        if hasattr(self, 'voice_controller'):
+            self.voice_controller.cleanup()
         if hasattr(self, 'stt_worker') and self.stt_worker.isRunning():
             self.stt_worker.active = False
             self.stt_worker.quit()

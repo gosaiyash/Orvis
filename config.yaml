@@ -12,6 +12,12 @@ roots:
   write: ["Documents", "Desktop", "Downloads"]
   rag: ["Documents"]
   denylist_extra: []
+voice:
+  trigger: "media_key"
+  trigger_key: "next track"
+  trigger_suppress: false
+  wake_word_enabled: false
+  input_device: null
 llm:
   n_ctx: 2048
   n_threads: 4

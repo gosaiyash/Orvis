@@ -18,6 +18,13 @@ class RootsConfig(BaseModel):
     rag: list[str] = Field(default_factory=list)
     denylist_extra: list[str] = Field(default_factory=list)
 
+class VoiceConfig(BaseModel):
+    trigger: Literal["media_key", "wake_word"] = "media_key"
+    trigger_key: str = "next track"
+    trigger_suppress: bool = False
+    wake_word_enabled: bool = False
+    input_device: str | None = None
+
 class LLMConfig(BaseModel):
     n_ctx: int = 2048
     n_threads: int = 4
@@ -78,6 +85,7 @@ class Config(BaseModel):
     rag: RAGConfig
     indexing: IndexingConfig
     live_data: LiveDataConfig
+    voice: VoiceConfig = Field(default_factory=VoiceConfig)
     confirm_writes: bool = True
 
     @classmethod

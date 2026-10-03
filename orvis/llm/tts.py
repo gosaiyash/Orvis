@@ -14,6 +14,8 @@ class PiperTTS(ITTSProvider):
         self.bus = bus
         self.model = self.config.paths.tts_model
         self.model_config = self.config.paths.tts_config
+        self.proc = None
+        self.cancel_flag = False
         
         # Find piper.exe. Assume it's in the same folder as the model, or in PATH
         model_dir = Path(self.model).parent
@@ -42,7 +44,8 @@ class PiperTTS(ITTSProvider):
             "--output_raw"
         ]
         
-        proc = subprocess.Popen(
+        self.cancel_flag = False
+        self.proc = subprocess.Popen(
             cmd, 
             stdin=subprocess.PIPE, 
             stdout=subprocess.PIPE, 
@@ -50,8 +53,8 @@ class PiperTTS(ITTSProvider):
         )
         
         # Write text and close stdin so Piper knows it's the end
-        proc.stdin.write(text.encode('utf-8'))
-        proc.stdin.close()
+        self.proc.stdin.write(text.encode('utf-8'))
+        self.proc.stdin.close()
         
         # Play via sounddevice in blocking mode
         stream = sd.RawOutputStream(
@@ -61,13 +64,21 @@ class PiperTTS(ITTSProvider):
         )
         
         with stream:
-            while True:
+            while not self.cancel_flag:
                 # Read chunks of audio data (e.g. 1024 frames = 2048 bytes)
-                data = proc.stdout.read(2048)
+                data = self.proc.stdout.read(2048)
                 if not data:
                     break
                 # If chunk is too small for the stream block size, sounddevice handles it in write
                 stream.write(data)
                 
-        proc.wait()
+        if self.proc:
+            self.proc.wait()
+            self.proc = None
         self.bus.emit("tts_end", {})
+
+    def stop(self):
+        self.cancel_flag = True
+        if self.proc:
+            self.proc.terminate()
+            self.proc = None

@@ -28,3 +28,25 @@ class RAGAssembler:
         
         # 3. Call LLM
         return self.engine.generate_stream(query, system_prompt=full_system_prompt)
+        
+    def save_memory(self, fact: str) -> str:
+        try:
+            import uuid
+            doc_id = str(uuid.uuid4())
+            # Use searcher's collection name
+            col_name = self.searcher.collection_name
+            # Ensure collection exists
+            self.searcher.store.ensure_collection(col_name, self.config.embedding.dim, self.config.embedding.model_id)
+            
+            vec = self.searcher.embedder.embed_query(fact)
+            self.searcher.store.upsert(
+                collection=col_name,
+                ids=[doc_id],
+                vectors=[vec],
+                metas=[{"source": "memory"}],
+                documents=[fact]
+            )
+            return f"I have committed this to memory: '{fact}'"
+        except Exception as e:
+            return f"Failed to save memory: {e}"
+

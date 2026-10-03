@@ -40,9 +40,20 @@ class AvatarWidget(QWidget):
 
     def start_listening(self):
         self._color = QColor(243, 139, 168) # Red for active listening
-        self.pulse_anim.setLoopCount(-1)
-        self.pulse_anim.start()
+        self.pulse_anim.stop() # stop pulse to allow manual audio levels
+        self.radius = 35.0
         self.update()
+        
+    def set_audio_level(self, rms):
+        # Map rms (typically 0-3000) to a radius between 35 and 65
+        base = 35.0
+        max_r = 65.0
+        # simple scaling, cap at 3000
+        val = min(rms / 3000.0, 1.0)
+        target_r = base + (max_r - base) * val
+        
+        # Smooth out radius using a simple low-pass filter
+        self.radius = self.radius * 0.7 + target_r * 0.3
 
     def start_pulse(self):
         self._color = QColor(166, 227, 161) # Green for speaking

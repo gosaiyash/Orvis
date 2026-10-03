@@ -7,12 +7,13 @@ class Router:
         self.engine = engine
         self.config = config
         self.system_prompt = (
-            "Classify the user input intent into exactly one category: 'rag', 'command', or 'chat'.\n"
+            "Classify the user input intent into exactly one category: 'rag', 'command', 'memory', or 'chat'.\n"
             "Output ONLY valid JSON.\n"
-            "Schema: {\"intent\": \"chat\" | \"rag\" | \"command\"}\n\n"
+            "Schema: {\"intent\": \"chat\" | \"rag\" | \"command\" | \"memory\"}\n\n"
             "RULES:\n"
             "- 'rag': use when asking for information, facts, searching files, or asking 'who', 'what', 'where'.\n"
             "- 'command': use when asking to run a script or open an app.\n"
+            "- 'memory': use when the user asks you to remember a fact, save information, or store data.\n"
             "- 'chat': use for greetings or casual conversation.\n\n"
             "EXAMPLES:\n"
             "User: Who built Orvis?\n"
@@ -22,7 +23,9 @@ class Router:
             "User: Open the browser.\n"
             "{\"intent\": \"command\"}\n"
             "User: What is in the Q3 report?\n"
-            "{\"intent\": \"rag\"}"
+            "{\"intent\": \"rag\"}\n"
+            "User: Remember that I have an exam on 28 Nov 2026.\n"
+            "{\"intent\": \"memory\"}"
         )
 
     def route(self, user_input: str) -> dict:
