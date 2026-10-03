@@ -1,0 +1,12 @@
+conda_env/
+.venv/
+data/
+scratch/
+__pycache__/
+*.pyc
+.pytest_cache/
+.vscode/
+*.gguf
+*.bin
+*.onnx
+*.json

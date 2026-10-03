@@ -1,0 +1,36 @@
+name: orvis
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - pyside6=6.7.2
+  - rapidfuzz=3.9.6
+  - watchdog=4.0.2
+  - pydantic=2.8.2
+  - pyyaml=6.0.2
+  - psutil=6.0.0
+  - chromadb=0.5.5
+  - pypdf=4.3.1
+  - python-docx=1.1.2
+  - python-pptx=1.0.2
+  - openpyxl=3.1.5
+  - beautifulsoup4=4.12.3
+  - charset-normalizer=3.3.2
+  - numpy<2.0.0
+  - pytest=8.3.2
+  - pytest-cov=5.0.0
+  - hypothesis=6.111.2
+  - ruff=0.6.1
+  - mypy=1.11.1
+  - bandit=1.7.9
+  - vulture=2.11
+  # The following packages might not be reliably available on conda-forge, so we fallback to pip for them.
+  - pip
+  - pip:
+    - faster-whisper==1.0.3
+    - sounddevice==0.4.7
+    - fastembed==0.3.4
+    - pytest-qt==4.4.0
+    - pip-audit==2.7.3
+    - mutmut==2.4.5
