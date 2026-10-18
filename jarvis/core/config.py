@@ -1,0 +1,198 @@
+"""Configuration loader and schema validation for Jarvis.
+
+Uses safe YAML loading and Pydantic models for type validation.
+Strictly rejects hardcoded secrets or malformed configuration.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+class ConfigurationError(Exception):
+    """Raised when configuration file is missing, invalid, or violates security policies."""
+
+
+class ProviderConfig(BaseModel):
+    """Configuration for an individual LLM provider."""
+
+    enabled: bool = True
+    base_url: str | None = None
+    model: str = Field(min_length=1)
+    api_key_env: str | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, v: str | None) -> str | None:
+        if v is not None:
+            v = v.strip()
+            if not (v.startswith("http://") or v.startswith("https://")):
+                raise ValueError("base_url must start with http:// or https://")
+        return v
+
+
+class GenerationConfig(BaseModel):
+    """Generation parameters for LLM providers."""
+
+    temperature: float = Field(default=0.1, ge=0.0, le=2.0)
+    max_output_tokens: int = Field(default=1024, gt=0, le=32768)
+
+
+class CircuitBreakerConfig(BaseModel):
+    """Circuit breaker configuration."""
+
+    failure_threshold: int = Field(default=3, ge=1, le=100)
+    cooldown_seconds: int = Field(default=60, ge=1, le=3600)
+
+
+class LLMConfig(BaseModel):
+    """LLM orchestration configuration."""
+
+    primary_provider: str = Field(min_length=1)
+    cloud_fallback_order: list[str] = Field(default_factory=list)
+    local_fallback: str | None = "ollama"
+    request_timeout_seconds: int = Field(default=30, gt=0, le=300)
+    max_retries_per_provider: int = Field(default=1, ge=0, le=5)
+    generation: GenerationConfig = Field(default_factory=GenerationConfig)
+    circuit_breaker: CircuitBreakerConfig = Field(default_factory=CircuitBreakerConfig)
+    providers: dict[str, ProviderConfig] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_provider_references(self) -> LLMConfig:
+        if self.primary_provider not in self.providers:
+            raise ValueError(
+                f"primary_provider '{self.primary_provider}' is not defined under llm.providers"
+            )
+        for fb in self.cloud_fallback_order:
+            if fb not in self.providers:
+                raise ValueError(
+                    f"cloud_fallback provider '{fb}' is not defined under llm.providers"
+                )
+        if self.local_fallback and self.local_fallback not in self.providers:
+            raise ValueError(
+                f"local_fallback provider '{self.local_fallback}' is not defined under llm.providers"
+            )
+        return self
+
+
+class LoggingConfig(BaseModel):
+    """Logging configuration."""
+
+    level: str = Field(default="INFO")
+    log_dir: str = Field(default="logs")
+    diagnostic_file: str = Field(default="jarvis.log")
+    audit_file: str = Field(default="audit.log")
+    redact_secrets: bool = Field(default=True)
+
+    @field_validator("level")
+    @classmethod
+    def validate_level(cls, v: str) -> str:
+        valid_levels = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+        upper_v = v.upper().strip()
+        if upper_v not in valid_levels:
+            raise ValueError(f"Invalid log level '{v}'. Allowed: {sorted(valid_levels)}")
+        return upper_v
+
+
+class SecurityConfig(BaseModel):
+    """Security and safety gate configuration."""
+
+    allowed_fs_roots: list[str] = Field(default_factory=lambda: ["./workspace", "./notes"])
+    app_allowlist: list[str] = Field(default_factory=lambda: ["chrome", "notepad", "calc"])
+    require_confirmation_for_sensitive: bool = True
+
+
+class JarvisConfig(BaseModel):
+    """Top-level configuration schema for Jarvis."""
+
+    version: str = "1.0"
+    llm: LLMConfig
+    logging: LoggingConfig = Field(default_factory=LoggingConfig)
+    security: SecurityConfig = Field(default_factory=SecurityConfig)
+
+
+# Common patterns for hardcoded secrets that must NOT be present in YAML
+_SUSPICIOUS_SECRET_PATTERNS = [
+    re.compile(r"^sk-[A-Za-z0-9_-]{20,}$"),  # OpenAI/compatible API keys
+    re.compile(r"^sk-or-v1-[A-Za-z0-9_-]{20,}$"),  # OpenRouter API keys
+    re.compile(r"^Bearer\s+[A-Za-z0-9_.-]+", re.IGNORECASE),
+]
+
+
+def _scan_for_secrets(data: Any, path: str = "") -> None:
+    """Recursively inspect parsed YAML structure to detect accidental secrets."""
+    if isinstance(data, dict):
+        for k, v in data.items():
+            curr_path = f"{path}.{k}" if path else str(k)
+            # Disallow literal secret keys like 'api_key', 'token', 'password'
+            # with non-env-variable string values
+            if str(k).lower() in ("api_key", "secret", "password", "token", "auth_token"):
+                if isinstance(v, str) and not v.startswith("${") and len(v.strip()) > 8:
+                    raise ConfigurationError(
+                        f"Found literal secret in configuration at '{curr_path}'. "
+                        "Never put raw secrets in YAML. Use OS keyring or environment variables."
+                    )
+            _scan_for_secrets(v, curr_path)
+    elif isinstance(data, list):
+        for i, item in enumerate(data):
+            _scan_for_secrets(item, f"{path}[{i}]")
+    elif isinstance(data, str):
+        for pattern in _SUSPICIOUS_SECRET_PATTERNS:
+            if pattern.search(data.strip()):
+                raise ConfigurationError(
+                    f"Configuration value at '{path}' looks like an API key. "
+                    "Never store secrets in YAML files."
+                )
+
+
+def load_config(config_path: str | Path | None = None) -> JarvisConfig:
+    """Load, validate, and return the Jarvis configuration.
+
+    Args:
+        config_path: Optional path to the YAML configuration file.
+            If None, checks JARVIS_CONFIG_PATH env var, then defaults to
+            'jarvis/config/settings.yaml'.
+
+    Returns:
+        Validated JarvisConfig instance.
+
+    Raises:
+        ConfigurationError: If the file is missing, contains invalid YAML,
+            fails schema validation, or contains hardcoded secrets.
+    """
+    if config_path is None:
+        config_path = os.environ.get("JARVIS_CONFIG_PATH", "jarvis/config/settings.yaml")
+
+    path = Path(config_path)
+    if not path.is_file():
+        raise ConfigurationError(
+            f"Configuration file not found at: {path.resolve()}. "
+            "Please ensure jarvis/config/settings.yaml exists."
+        )
+
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            raw_data = yaml.safe_load(f)
+    except yaml.YAMLError as exc:
+        raise ConfigurationError(f"Malformed YAML in '{path}': {exc}") from exc
+    except Exception as exc:
+        raise ConfigurationError(f"Failed to read configuration from '{path}': {exc}") from exc
+
+    if not isinstance(raw_data, dict):
+        raise ConfigurationError(
+            f"Invalid configuration root in '{path}'. Expected a YAML mapping/dictionary."
+        )
+
+    # Security check: ensure no secrets are stored directly in YAML
+    _scan_for_secrets(raw_data)
+
+    try:
+        return JarvisConfig.model_validate(raw_data)
+    except Exception as exc:
+        raise ConfigurationError(f"Configuration validation failed for '{path}':\n{exc}") from exc
