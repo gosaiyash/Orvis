@@ -80,3 +80,23 @@ rag:
   top_k: 4
   candidate_k: 20
   rrf_k: 60
+
+mcp:
+  server:
+    # Tools other apps (Claude Desktop, MCP Inspector, ...) may call. Dangerous tools are refused.
+    exposed_tools: ["get_time", "get_date", "calculator", "find_file", "list_folder",
+                    "search_documents", "recall", "list_reminders"]
+    allow_sensitive: []          # sensitive tools must be listed here too, and still pass the gate
+    host: "127.0.0.1"            # streamable-http binds to loopback only
+    port: 8765
+  client:
+    result_max_chars: 4000
+    servers: {}
+    # Example (tools from another MCP server; allowed_tools is required):
+    # servers:
+    #   files:
+    #     transport: "stdio"
+    #     command: "npx"
+    #     args: ["-y", "@modelcontextprotocol/server-filesystem", "C:/Users/you/Documents"]
+    #     risk: "sensitive"
+    #     allowed_tools: ["read_text_file", "list_directory"]

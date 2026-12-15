@@ -45,13 +45,15 @@ class AuditLogger:
     """Manages append-only file persistence for audit records."""
 
     def __init__(self, log_path: str | Path = "logs/audit.log") -> None:
+        # The folder is created on first write, not here: the global default logger is built at
+        # import time, before `mcp-server` switches to the repo root.
         self.log_path = Path(log_path)
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
 
     def log_event(self, event: AuditEvent) -> None:
         """Append an audit event to the audit log file."""
         json_line = event.to_json_line()
         try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.log_path, "a", encoding="utf-8") as f:
                 f.write(json_line + "\n")
         except Exception as exc:

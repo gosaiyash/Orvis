@@ -23,6 +23,8 @@ dependencies = [
     "langchain-text-splitters>=1.2",
     "sqlite-vec>=0.1.9",
     "pypdf>=7.0",
+    "mcp>=1.30,<2",
+    "langchain-mcp-adapters>=0.3.2,<0.4",
 ]
 
 [project.optional-dependencies]

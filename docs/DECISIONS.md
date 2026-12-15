@@ -59,3 +59,19 @@ This file records significant design and technology choices, along with benchmar
 - **Sources:** an explicit `rag.sources` entry must resolve inside `security.allowed_fs_roots` (checked at config load with `PathValidator`). When `rag.sources` isn't set, it defaults to `allowed_fs_roots`, so older settings files with narrower roots still validate. Prohibited names and extensions now live in `jarvis/core/security.py` and are shared by `read_file` and the loaders. Symlinks or junctions that resolve outside the roots are skipped.
 - **`search_documents` output:** each passage is wrapped as `<document source="...">...</document>`. The body is capped at 1,500 characters, `</document` inside it is escaped, and the source attribute is HTML-escaped, so retrieved text can't close the tag and pose as instructions. Together with the system-prompt rule and the gate, this is the prompt-injection defence. It is tested with a scripted model that obeys an injected "call lock_screen".
 - **`RagStore` is shared across threads** (`check_same_thread=False` plus an `RLock` on every public method), because `ToolExecutor` runs tools in worker threads.
+
+## Phase 10.4: MCP (`jarvis/mcp/`)
+
+- **`mcp>=1.30,<2`.** `langchain-mcp-adapters` 0.3.x requires `mcp<2`, and in `mcp` 2.x `FastMCP` was renamed `MCPServer`. The server uses `from mcp.server.fastmcp import FastMCP`.
+- **Server exposure policy:**
+  - Only `mcp.server.exposed_tools` are exposed.
+  - An unknown or dangerous name stops the server from starting with a clear error.
+  - A sensitive tool is exposed only if it is also in `allow_sensitive`.
+  - Every call runs `ToolExecutor.aexecute(..., source="mcp")`. A refusal or error becomes an MCP tool error (`isError`), and the server keeps running.
+- **Wrapper shape:** each MCP tool is an async wrapper with the registry function's signature, type hints resolved with `typing.get_type_hints`. FastMCP builds its argument model from that signature, and the advertised `inputSchema` is replaced with the registry's exact `parameters_schema`. `structured_output=False`, so results are text (`ToolResult.to_content_string()`).
+- **Deny-all confirmation in stdio mode.** stdout is the protocol channel, so a console prompt would corrupt it. Sensitive calls over stdio are always denied. Over streamable-http the console handler is used, because the terminal is free there. Direct-command auto-approve is empty for MCP.
+- **Runs from any folder:** `mcp-server` resolves `--config` against the caller's folder, then changes to the repo root before loading config and skills. `AuditLogger` now creates its folder on first write instead of at construction, because the global default logger was creating `logs/` in the caller's folder at import time.
+- **HTTP binds to loopback only.** `mcp.server.host` and `--host` must be `127.0.0.1`, `localhost` or `::1`; `0.0.0.0` is refused.
+- **Client:** for each enabled server, `MultiServerMCPClient({server: conn}).get_tools(server_name=...)` runs. Only `allowed_tools` (required, non-empty) are registered, as `mcp_<server>_<tool>` (validated against `^[a-zA-Z0-9_-]{1,64}$`) with the configured risk (default `sensitive`; `dangerous` is rejected by the config schema). `func` is async, which is why `ToolExecutor` supports `async def` tools. A server that fails to start is logged and skipped.
+  - *Trade-off:* the adapter's tools open a new MCP session per call. For stdio servers that means a process start per call. That's simple and stateless, and acceptable for occasional tool calls.
+- **MCP results are untrusted:** they are wrapped as `<mcp_result server=".." tool="..">...</mcp_result>`, `</mcp_result` inside them is escaped, and they are truncated to `mcp.client.result_max_chars`. MCP tools are rejected in `graph.always_tools`.

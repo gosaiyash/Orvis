@@ -120,6 +120,14 @@ class GraphConfig(BaseModel):
     history_max_messages: int = Field(default=16, ge=1, le=500)
     checkpoint_path: str = Field(default="./workspace/checkpoints.db", min_length=1)
 
+    @field_validator("always_tools")
+    @classmethod
+    def no_mcp_tools_always(cls, v: list[str]) -> list[str]:
+        mcp = [n for n in v if n.startswith("mcp_")]
+        if mcp:
+            raise ValueError(f"MCP client tools cannot be in graph.always_tools: {mcp}")
+        return v
+
 
 class EmbedderConfig(BaseModel):
     """Embedding model used by RAG."""
@@ -166,6 +174,70 @@ class RagConfig(BaseModel):
         return self
 
 
+_MCP_NAME = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+class McpServerConfig(BaseModel):
+    """Orvis as an MCP server (jarvis/mcp/server.py)."""
+
+    exposed_tools: list[str] = Field(default_factory=lambda: [
+        "get_time", "get_date", "calculator", "find_file", "list_folder",
+        "search_documents", "recall", "list_reminders",
+    ])
+    # Sensitive tools listed in exposed_tools are exposed only if also listed here.
+    allow_sensitive: list[str] = Field(default_factory=list)
+    host: str = "127.0.0.1"
+    port: int = Field(default=8765, ge=1, le=65535)
+
+    @field_validator("host")
+    @classmethod
+    def validate_loopback(cls, v: str) -> str:
+        if v.strip().lower() not in LOOPBACK_HOSTS:
+            raise ValueError(f"mcp.server.host must be a loopback address {sorted(LOOPBACK_HOSTS)}, got '{v}'")
+        return v.strip()
+
+
+class McpClientServerEntry(BaseModel):
+    """One external MCP server whose tools Orvis may use."""
+
+    enabled: bool = True
+    transport: Literal["stdio", "streamable_http"] = "stdio"
+    command: str | None = None
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] | None = None
+    url: str | None = None
+    risk: Literal["safe", "sensitive"] = "sensitive"
+    allowed_tools: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_transport(self) -> McpClientServerEntry:
+        if self.transport == "stdio" and not self.command:
+            raise ValueError("stdio MCP servers need 'command'")
+        if self.transport == "streamable_http":
+            if not self.url or not self.url.startswith(("http://", "https://")):
+                raise ValueError("streamable_http MCP servers need an http(s) 'url'")
+        return self
+
+
+class McpClientConfig(BaseModel):
+    servers: dict[str, McpClientServerEntry] = Field(default_factory=dict)
+    result_max_chars: int = Field(default=4000, ge=100, le=100_000)
+
+    @field_validator("servers")
+    @classmethod
+    def validate_server_names(cls, v: dict[str, McpClientServerEntry]) -> dict[str, McpClientServerEntry]:
+        for name in v:
+            if not _MCP_NAME.match(name):
+                raise ValueError(f"MCP server name '{name}' may only use letters, digits, '_' and '-'")
+        return v
+
+
+class McpConfig(BaseModel):
+    server: McpServerConfig = Field(default_factory=McpServerConfig)
+    client: McpClientConfig = Field(default_factory=McpClientConfig)
+
+
 class JarvisConfig(BaseModel):
     """Top-level configuration schema for Jarvis."""
 
@@ -175,6 +247,7 @@ class JarvisConfig(BaseModel):
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     graph: GraphConfig = Field(default_factory=GraphConfig)
     rag: RagConfig = Field(default_factory=RagConfig)
+    mcp: McpConfig = Field(default_factory=McpConfig)
 
     @model_validator(mode="after")
     def validate_rag_sources_inside_allowed_roots(self) -> JarvisConfig:

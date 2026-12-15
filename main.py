@@ -159,6 +159,16 @@ def _configure_rag(cfg) -> None:
     configure_rag(cfg)
 
 
+async def _load_mcp_client_tools(cfg) -> list[str]:
+    """Register allowlisted tools from configured MCP servers (failures are logged and skipped)."""
+    if not cfg.mcp.client.servers:
+        return []
+    from jarvis.core.registry import default_registry
+    from jarvis.mcp.client import load_mcp_tools
+
+    return await load_mcp_tools(cfg, default_registry)
+
+
 def _console_gate(cfg):
     """Safety gate that asks on the console, with the configured direct-command auto-approve list."""
     from jarvis.core.gate import ConsoleConfirmationHandler, SafetyGate
@@ -191,6 +201,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
     thread_id = args.thread or f"ask-{uuid.uuid4()}"
 
     async def run():
+        await _load_mcp_client_tools(cfg)
         async with open_runner(cfg, gate=_console_gate(cfg), llm=FailoverLLM(cfg)) as runner:
             return await runner.ask(query, thread_id)
 
@@ -235,6 +246,9 @@ def cmd_cli(args: argparse.Namespace) -> int:
     print(f"  Session thread: {thread_id}\n")
 
     async def loop() -> None:
+        mcp_tools = await _load_mcp_client_tools(cfg)
+        if mcp_tools:
+            print(f"  MCP client tools: {mcp_tools}\n")
         async with open_runner(cfg, gate=_console_gate(cfg), llm=FailoverLLM(cfg)) as runner:
             while True:
                 try:
@@ -281,6 +295,9 @@ def cmd_ui(args: argparse.Namespace) -> int:
     # No GUI confirmation dialog yet, so sensitive tools are blocked (except the
     # configured direct-command auto-approve list) instead of prompting on a console.
     gate = SafetyGate(safe_only_mode=True, direct_command_auto_approve=cfg.security.direct_command_auto_approve)
+    import asyncio
+
+    asyncio.run(_load_mcp_client_tools(cfg))
     background = BackgroundRunner(cfg, gate=gate, llm=FailoverLLM(cfg))
     thread_id = f"ui-{uuid.uuid4()}"
 
@@ -402,6 +419,55 @@ def cmd_eval_rag(args: argparse.Namespace) -> int:
     return 0
 
 
+REPO_ROOT = Path(__file__).resolve().parent
+
+
+def cmd_mcp_server(args: argparse.Namespace) -> int:
+    """Run Orvis as an MCP server (stdio by default; streamable-http on loopback only).
+
+    stdout is the MCP protocol channel in stdio mode, so this path never prints to stdout.
+    """
+    import os
+
+    from jarvis.core.config import LOOPBACK_HOSTS
+    from jarvis.core.executor import ToolExecutor
+    from jarvis.core.gate import ConsoleConfirmationHandler, SafetyGate
+    from jarvis.core.registry import default_registry
+    from jarvis.mcp.server import McpServerConfigError, build_server, deny_all_confirmation_handler
+
+    def fail(message: str) -> int:
+        print(f"[ERROR] {message}", file=sys.stderr)
+        return 2
+
+    # MCP clients start the server from any folder: resolve --config against the caller's
+    # folder, then work from the repo root so logs/, workspace/ and the default config resolve.
+    config_path = str(Path(args.config).resolve()) if args.config else None
+    os.chdir(REPO_ROOT)
+
+    if args.host is not None and args.host.strip().lower() not in LOOPBACK_HOSTS:
+        return fail(f"Refusing to bind MCP server to '{args.host}'. Only loopback hosts are allowed: {sorted(LOOPBACK_HOSTS)}.")
+
+    try:
+        cfg = load_config(config_path)
+    except ConfigurationError as exc:
+        return fail(str(exc))
+    load_all_skills()
+    _configure_rag(cfg)
+
+    stdio = args.transport == "stdio"
+    # stdio: a console prompt would corrupt the protocol stream, so sensitive calls are denied.
+    handler = deny_all_confirmation_handler() if stdio else ConsoleConfirmationHandler()
+    gate = SafetyGate(confirmation_handler=handler, direct_command_auto_approve=[])
+    executor = ToolExecutor(registry=default_registry, gate=gate)
+    try:
+        server = build_server(cfg, default_registry, executor, host=args.host, port=args.port)
+    except McpServerConfigError as exc:
+        return fail(str(exc))
+
+    server.run(transport=args.transport)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build command-line parser."""
     parser = argparse.ArgumentParser(
@@ -456,6 +522,14 @@ def build_parser() -> argparse.ArgumentParser:
     eval_rag_parser.add_argument("--embedder", choices=["hash", "ollama"], default="hash",
                                  help="Embedder to evaluate (hash needs no downloads)")
     eval_rag_parser.set_defaults(func=cmd_eval_rag)
+
+    # MCP server
+    mcp_parser = subparsers.add_parser("mcp-server", help="Run Orvis as an MCP server")
+    mcp_parser.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio",
+                            help="stdio (default, for Claude Desktop) or streamable-http on 127.0.0.1")
+    mcp_parser.add_argument("--port", type=int, default=None, help="HTTP port (default mcp.server.port, 8765)")
+    mcp_parser.add_argument("--host", default=None, help="HTTP host; loopback only (default 127.0.0.1)")
+    mcp_parser.set_defaults(func=cmd_mcp_server)
 
     # health command
     health_parser = subparsers.add_parser("health", help="Run provider health checks")

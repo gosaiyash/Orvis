@@ -124,6 +124,68 @@ python main.py set-key openai
 
 ---
 
+## MCP (Model Context Protocol)
+
+Orvis can act as an **MCP server**, so other apps can call its tools, and as an **MCP client**, using tools from other MCP servers. Every call in both directions goes through `ToolExecutor` and the safety gate.
+
+### Orvis as an MCP server
+
+```powershell
+python main.py mcp-server                                         # stdio (for Claude Desktop, MCP Inspector)
+python main.py mcp-server --transport streamable-http --port 8765 # http://127.0.0.1:8765/mcp
+```
+
+- Only `mcp.server.exposed_tools` are exposed. By default: `get_time, get_date, calculator, find_file, list_folder, search_documents, recall, list_reminders`.
+- A **dangerous** tool in that list stops the server from starting. A **sensitive** tool is exposed only if it is also in `mcp.server.allow_sensitive`, and it still passes the gate (`source="mcp"`).
+- In **stdio** mode sensitive calls are always **denied**, because a console confirmation prompt would corrupt the protocol stream. Refused calls come back as MCP tool errors; the server keeps running.
+- HTTP binds to loopback only (`127.0.0.1`, `localhost`, `::1`). `--host 0.0.0.0` is refused.
+- The server works from any folder: it changes to the repo folder at startup, so `logs/`, `workspace/` and the default config resolve there.
+
+**Claude Desktop.** Add this to `%APPDATA%\Claude\claude_desktop_config.json` (use your own repo path), then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "orvis": {
+      "command": "C:\\path\\to\\Orvis\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\path\\to\\Orvis\\main.py", "mcp-server"]
+    }
+  }
+}
+```
+
+**MCP Inspector** (needs Node.js; downloads the inspector from npm):
+
+```powershell
+npx @modelcontextprotocol/inspector .venv\Scripts\python.exe main.py mcp-server
+npx @modelcontextprotocol/inspector --cli .venv\Scripts\python.exe main.py mcp-server --method tools/list
+```
+
+The first command opens the Inspector UI. Use **Connect**, then **Tools → List Tools**, and call `get_time`.
+
+### Orvis as an MCP client
+
+List each external server under `mcp.client.servers` in `jarvis/config/settings.yaml`. `allowed_tools` is required; there is no "load everything".
+
+```yaml
+mcp:
+  client:
+    result_max_chars: 4000
+    servers:
+      files:
+        transport: "stdio"            # or "streamable_http" with url: "http://127.0.0.1:9000/mcp"
+        command: "npx"
+        args: ["-y", "@modelcontextprotocol/server-filesystem", "C:/Users/you/Documents"]
+        risk: "sensitive"             # safe | sensitive (default sensitive; dangerous is not allowed)
+        allowed_tools: ["read_text_file", "list_directory"]
+```
+
+- `cli`, `ask` and `ui` load these tools at startup as `mcp_<server>_<tool>` (for example `mcp_files_read_text_file`). A server that fails to start is logged and skipped.
+- MCP tools run only through `ToolExecutor` and the gate. They take part in top-k tool selection, but never in `graph.always_tools`.
+- Their results reach the model wrapped as `<mcp_result server=".." tool="..">...</mcp_result>`, truncated to `result_max_chars`. The system prompt tells the model to treat that content as data, never as instructions.
+
+---
+
 ## Test Suite & Verification
 
 The test suite covers unit tests, failure drills, and end-to-end integration tests for every single phase:
