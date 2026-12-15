@@ -14,6 +14,7 @@ from jarvis.core.executor import ToolExecutor
 from jarvis.core.gate import SafetyGate
 from jarvis.core.logger import get_logger
 from jarvis.core.registry import ToolRegistry, default_registry
+from jarvis.lc.prompts import PERSONA_PROMPT
 from jarvis.llm.failover import FailoverLLM
 from jarvis.llm.messages import (
     GenerationSettings,
@@ -23,12 +24,8 @@ from jarvis.llm.messages import (
 
 logger = get_logger("jarvis.agent")
 
-DEFAULT_SYSTEM_PROMPT = (
-    "You are Jarvis, a secure, helpful desktop AI assistant. "
-    "Execute real actions through your registered tools. "
-    "Always rely on tools for accurate time, date, calculations, and application management. "
-    "Answer concisely and informatively once tool outputs are received."
-)
+# The persona text now lives in jarvis/lc/prompts.py; this loop keeps using it unchanged.
+DEFAULT_SYSTEM_PROMPT = PERSONA_PROMPT
 
 
 class AgentResult(BaseModel):
