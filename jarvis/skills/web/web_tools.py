@@ -51,15 +51,16 @@ def web_search(query: str, num_results: int = 5) -> list[dict[str, str]]:
         with httpx.Client(timeout=10.0, follow_redirects=False) as client:
             resp = client.post("https://html.duckduckgo.com/html/", data={"q": clean_query}, headers=headers)
             if resp.status_code == 200:
-                # Basic parsing from DDG html without requiring bs4 if simple regex, or use beautifulsoup4
+                # Parse DuckDuckGo's HTML results with beautifulsoup4 (a core dependency)
                 from bs4 import BeautifulSoup
                 soup = BeautifulSoup(resp.text, "html.parser")
                 results = []
                 for result in soup.find_all("div", class_="result__body", limit=limit):
                     title_elem = result.find("a", class_="result__snippet") or result.find("a", class_="result__url")
                     snippet_elem = result.find("a", class_="result__snippet")
-                    title = result.find("h2").get_text(strip=True) if result.find("h2") else "No title"
-                    snippet = snippet_elem.get_text(strip=True) if snippet_elem else ""
+                    # Separator " " keeps words apart around <b> highlight tags.
+                    title = " ".join(result.find("h2").get_text(" ", strip=True).split()) if result.find("h2") else "No title"
+                    snippet = " ".join(snippet_elem.get_text(" ", strip=True).split()) if snippet_elem else ""
                     link = result.find("a", class_="result__url")
                     href = link.get("href", "") if link else ""
                     results.append({"title": title, "snippet": snippet, "link": href})

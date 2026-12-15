@@ -75,3 +75,10 @@ This file records significant design and technology choices, along with benchmar
 - **Client:** for each enabled server, `MultiServerMCPClient({server: conn}).get_tools(server_name=...)` runs. Only `allowed_tools` (required, non-empty) are registered, as `mcp_<server>_<tool>` (validated against `^[a-zA-Z0-9_-]{1,64}$`) with the configured risk (default `sensitive`; `dangerous` is rejected by the config schema). `func` is async, which is why `ToolExecutor` supports `async def` tools. A server that fails to start is logged and skipped.
   - *Trade-off:* the adapter's tools open a new MCP session per call. For stdio servers that means a process start per call. That's simple and stateless, and acceptable for occasional tool calls.
 - **MCP results are untrusted:** they are wrapped as `<mcp_result server=".." tool="..">...</mcp_result>`, `</mcp_result` inside them is escaped, and they are truncated to `mcp.client.result_max_chars`. MCP tools are rejected in `graph.always_tools`.
+
+## Fixes found by the capability tour (15 Dec 2026)
+
+- **`web_search` needed `beautifulsoup4`.** The parser imports `bs4`, but it was never a dependency, so every search fell back to a fake "could not reach external service" result. Added `beautifulsoup4>=4.12`. Result text now uses `get_text(" ")`, so highlighted words no longer run together. `test_web_search` now parses a fixed DuckDuckGo HTML page through a mocked HTTP response, instead of calling the network.
+- **`set_volume` never changed the volume on Windows;** it only logged. It now sets the default playback device through the Windows Core Audio API (`pycaw`, Windows-only dependency), unmutes for levels above 0, and reports the level it reads back from the device.
+  - *Rejected:* sending `VK_VOLUME_UP` / `VK_VOLUME_DOWN` key presses with `ctypes`. No dependency, but it only moves in 2% steps, shows the volume overlay 50+ times, and can't read the level back.
+  - COM is initialised per call, because tools run in executor worker threads. The volume tests patch `_set_windows_master_volume`, so the suite never touches the real audio device.

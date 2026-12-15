@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -81,15 +82,68 @@ def _mock_validate(p: str | Path, ws: Path, notes: Path) -> Path:
 
 # ---------------- SYSTEM TOOLS TESTS ----------------
 
-def test_set_volume_valid():
+@pytest.fixture
+def fake_volume_backend(monkeypatch):
+    """Never touch the real audio device in tests."""
+    calls = []
+
+    def fake(level):
+        calls.append(level)
+        return level
+
+    monkeypatch.setattr("jarvis.skills.system.system_tools._set_windows_master_volume", fake)
+    return calls
+
+
+def test_set_volume_valid(fake_volume_backend):
     res = set_volume(50)
     assert "50%" in res
 
-def test_set_volume_boundaries():
+def test_set_volume_boundaries(fake_volume_backend):
     assert "0%" in set_volume(0)
     assert "100%" in set_volume(100)
     assert "Error" in set_volume(-5)
     assert "Error" in set_volume(105)
+    if sys.platform == "win32":
+        assert fake_volume_backend == [0, 100]  # out-of-range values never reach the device
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Core Audio path")
+def test_set_volume_uses_core_audio_and_reports_read_back(monkeypatch):
+    import types
+
+    class FakeEndpoint:
+        def __init__(self):
+            self.scalar, self.muted = 1.0, 1
+
+        def SetMute(self, value, ctx):
+            self.muted = value
+
+        def SetMasterVolumeLevelScalar(self, value, ctx):
+            self.scalar = value
+
+        def GetMasterVolumeLevelScalar(self):
+            return self.scalar
+
+    endpoint = FakeEndpoint()
+    fake_pycaw = types.ModuleType("pycaw.pycaw")
+    fake_pycaw.AudioUtilities = types.SimpleNamespace(
+        GetSpeakers=lambda: types.SimpleNamespace(EndpointVolume=endpoint))
+    monkeypatch.setitem(sys.modules, "pycaw.pycaw", fake_pycaw)
+    monkeypatch.setitem(sys.modules, "comtypes", types.SimpleNamespace(CoInitialize=lambda: None))
+
+    assert set_volume(37) == "System volume set to 37%."
+    assert endpoint.scalar == pytest.approx(0.37)
+    assert endpoint.muted == 0  # a level above 0 unmutes
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Core Audio path")
+def test_set_volume_reports_backend_errors(monkeypatch):
+    def broken(level):
+        raise OSError("no audio device")
+
+    monkeypatch.setattr("jarvis.skills.system.system_tools._set_windows_master_volume", broken)
+    assert set_volume(30).startswith("Error: Unable to adjust volume: no audio device")
 
 
 def test_lock_screen_mocked(monkeypatch):
@@ -173,10 +227,30 @@ def test_get_weather_offline():
     assert res["city"] == "London"
 
 
+_DDG_HTML = """
+<div class="result__body"><h2><a class="result__a" href="#">Python <b>unittest</b> docs</a></h2>
+  <a class="result__url" href="https://docs.python.org/3/library/unittest.html">docs.python.org</a>
+  <a class="result__snippet" href="#">The <b>unittest</b> framework was inspired by JUnit.</a></div>
+<div class="result__body"><h2><a class="result__a" href="#">Second result</a></h2>
+  <a class="result__url" href="https://example.org/">example.org</a>
+  <a class="result__snippet" href="#">Another snippet.</a></div>
+"""
+
+
 def test_web_search():
-    res = web_search("python unittest")
+    """Parses DuckDuckGo HTML (offline: the HTTP response is mocked)."""
+    import httpx
+
+    response = httpx.Response(200, text=_DDG_HTML, request=httpx.Request("POST", "https://html.duckduckgo.com/html/"))
+    with patch("httpx.Client.post", return_value=response):
+        res = web_search("python unittest", num_results=5)
     assert isinstance(res, list)
-    assert len(res) > 0
+    assert len(res) == 2
+    assert res[0] == {
+        "title": "Python unittest docs",
+        "snippet": "The unittest framework was inspired by JUnit.",
+        "link": "https://docs.python.org/3/library/unittest.html",
+    }
 
 
 # ---------------- PRODUCTIVITY TOOLS TESTS ----------------

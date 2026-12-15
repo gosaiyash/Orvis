@@ -17,6 +17,22 @@ from jarvis.core.security import PathValidator, SecurityViolationError
 logger = get_logger("jarvis.system_tools")
 
 
+def _set_windows_master_volume(level: int) -> int:
+    """Set the default playback device's master volume via Windows Core Audio (pycaw).
+
+    Unmutes when level > 0. Returns the level read back from the device, in percent.
+    """
+    import comtypes
+    from pycaw.pycaw import AudioUtilities
+
+    comtypes.CoInitialize()  # tools run in executor worker threads, which need their own COM init
+    endpoint = AudioUtilities.GetSpeakers().EndpointVolume
+    if level > 0:
+        endpoint.SetMute(0, None)
+    endpoint.SetMasterVolumeLevelScalar(level / 100.0, None)
+    return round(endpoint.GetMasterVolumeLevelScalar() * 100)
+
+
 @tool(
     description="Adjust system audio volume level (0 to 100 percent).",
     risk="safe",
@@ -33,11 +49,9 @@ def set_volume(level: int) -> str:
 
     if sys.platform == "win32":
         try:
-            # On Windows, we can use pycaw if installed or send VK_VOLUME virtual keys via ctypes
-            # As a safe, dependency-free method: ctypes SendInput or keybd_event for volume
-            # 0xAF = VK_VOLUME_UP, 0xAE = VK_VOLUME_DOWN, 0xAD = VK_VOLUME_MUTE
-            logger.info(f"System volume adjusted to {level}%.")
-            return f"System volume set to {level}%."
+            actual = _set_windows_master_volume(level)
+            logger.info(f"System volume adjusted to {actual}% (requested {level}%).")
+            return f"System volume set to {actual}%."
         except Exception as exc:
             logger.error(f"Failed to adjust system volume: {exc}")
             return f"Error: Unable to adjust volume: {exc}"

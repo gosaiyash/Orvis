@@ -17,6 +17,8 @@ dependencies = [
     "numpy>=1.26",
     "scikit-learn>=1.4",
     "tzdata>=2024.1; sys_platform == 'win32'",
+    "beautifulsoup4>=4.12",
+    "pycaw>=20240316; sys_platform == 'win32'",
     "langchain-core>=1.9,<2",
     "langgraph>=1.3,<2",
     "langgraph-checkpoint-sqlite>=3.2",
