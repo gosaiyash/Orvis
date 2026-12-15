@@ -1,52 +1,52 @@
 # Jarvis: Modular, Secure, Voice-Capable Desktop AI Assistant
 
-A complete, production-grade desktop AI assistant inspired by Jarvis. Built for Windows first using Python 3.11+ (tested on Python 3.14.7), engineered with modular boundaries for future cross-platform deployment.
+A complete, production-grade desktop AI assistant inspired by Jarvis. Built for Windows first using Python 3.11+ (tested on Python 3.15.2, Windows 11), engineered with modular boundaries for future cross-platform deployment.
 
 ---
 
 ## Architecture Overview
 
 ```
-                                      +------------------------------------+
-                                      | User Input (CLI / Voice / PySide6) |
-                                      +-----------------+------------------+
-                                                        |
-                                                        v
-                                      +------------------------------------+
-                                      |            Hybrid Brain            |
-                                      +-----------------+------------------+
-                                                        |
-                 +--------------------------------------+--------------------------------------+
-                 |                                      |                                      |
-                 v                                      v                                      v
-     [Tier 1: Rule Router]                  [Tier 2: Semantic Router]               [Tier 3: LLM Agent Loop]
-  <1ms deterministic regex /               TF-IDF & Cosine Similarity              Multi-step reasoning with
-  aliases (~70.7% bypass)                  top-k tool retrieval                    FailoverLLM orchestrator
-                 |                                      |                                      |
-                 +--------------------------------------+--------------------------------------+
-                                                        |
-                                                        v
-                                      +------------------------------------+
-                                      |         Python Safety Gate         |
-                                      |   Safe | Sensitive | Dangerous     |
-                                      +-----------------+------------------+
-                                                        |
-                                                        v
-                                      +------------------------------------+
-                                      |    Tool Registry (31 Tools)        |
-                                      | Basics, System, Files, Web,        |
-                                      | Productivity, GitHub, Memory       |
-                                      +-----------------+------------------+
-                                                        |
-                                                        v
-                                      +------------------------------------+
-                                      |    Append-Only Audit Logger        |
-                                      +------------------------------------+
+input (CLI / ask / PySide6 UI / MCP client)
+        |
+        v
+LangGraph StateGraph (jarvis/graph), SQLite checkpoints per thread
+  rule_node ----matched----> END          RuleRouter regex/aliases, no LLM   (source=user_direct)
+     | no match
+  semantic_node --matched--> END          TF-IDF match, no-argument tools only (source=semantic)
+     | no match
+  agent_node <-------------+              JarvisChatModel (LangChain) over FailoverLLM:
+     | tool calls          |              OpenAI -> OpenRouter -> local Ollama (qwen2.5:3b)
+  tools_node --------------+              sees top-k relevant tools + always_tools
+     | no tool calls                      (ToolNode, source=agent)
+    END
+        |
+        v
+ToolExecutor: the single path for every tool run
+  validate arguments -> SafetyGate(risk x source) -> run with timeout -> append-only audit log
+        |
+  registry tools (35) | search_documents (RAG) | mcp_<server>_<tool> (MCP client tools)
+
+Orvis as an MCP server (python main.py mcp-server) exposes an allowlist of tools; each call
+goes through the same ToolExecutor with source=mcp.
 ```
+
+**Safety gate policy (risk x source):**
+
+| source | safe | sensitive | dangerous |
+|---|---|---|---|
+| `user_direct` (rule router) | run | run without asking only if in `security.direct_command_auto_approve` (default `open_app`); otherwise confirm | block |
+| `semantic` | run | confirm | block |
+| `agent` | run | confirm (block in `safe_only_mode`) | block |
+| `scheduler` | run | block, no prompt | block |
+| `mcp` | run | confirm via the server's handler (deny-all over stdio) | block |
+| unknown source | block | block | block |
+
+`HybridBrain` and `AgentLoop` (the original 3-tier chain) still work and are kept for `eval --engine brain` and their tests.
 
 ---
 
-## 10 Completed Phases
+## Completed Phases
 
 | Phase | Subsystem | Description & Exit Criteria | Status |
 |---|---|---|---|
@@ -60,19 +60,24 @@ A complete, production-grade desktop AI assistant inspired by Jarvis. Built for 
 | **Phase 7** | **Semantic Router** | Hybrid decision pipeline, top-k tool retrieval, confidence threshold, zero-LLM deterministic bypass. | **Verified** |
 | **Phase 8** | **Scheduler & PySide6 UI** | Timezone-aware quiet hours, rate limiter, deduplication, responsive non-blocking GUI. | **Verified** |
 | **Phase 9** | **Hardening & Evaluation** | 18+ failure drills, golden 60-command dataset eval, security hardening, full test suite. | **Verified** |
+| **Phase 10** | **LangChain, LangGraph, RAG, MCP** | One gated `ToolExecutor`, LangChain adapter over `FailoverLLM`, LangGraph orchestration with checkpoints, hybrid RAG, MCP server and client. | See [verification report](docs/verification/phase-10-langchain-langgraph-rag-mcp.md) |
 
 ---
 
-## Tool Catalog (31 Registered Tools)
+## Tool Catalog (35 Registered Tools)
+
+Risk levels as registered: **(S)** = sensitive, asks for confirmation; everything else is safe.
 
 - **Basics**: `get_time`, `get_date`, `calculator`, `set_timer`
-- **System**: `open_app` (strict allowlist), `set_volume` (0-100%), `lock_screen` (sensitive), `screenshot` (sensitive)
-- **Files**: `find_file`, `read_file` (size limits, credential read blocks), `write_note` (sensitive), `list_folder` (traversal-safe)
+- **System**: `open_app` (S, strict allowlist), `set_volume` (0-100%), `lock_screen` (S), `screenshot` (S)
+- **Files**: `find_file`, `read_file` (size limits, credential files blocked), `write_note` (S), `list_folder` (traversal-safe)
+- **Documents (RAG)**: `search_documents`: hybrid search over your indexed notes and workspace files, returning passages with their source file
 - **Web**: `web_search`, `get_weather`, `open_url` (UrlValidator blocks loopback, private subnets, cloud metadata SSRF)
 - **Productivity**: `create_reminder`, `list_reminders`, `add_todo` (SQLite persistence with timezone validation)
 - **GitHub Read**: `open_page`, `list_commits` (with Asia/Kolkata timezone conversion), `list_repos`, `search_repos`, `read_repo_file`
-- **GitHub Write (Sensitive - Require Confirmation)**: `create_repo` (defaults to private), `clone_repo` (github.com only), `create_branch`, `inspect_project`, `scan_secrets`, `write_project_file` (restricted strictly to `.gitignore` and `README.md`), `git_commit` (mandatory pre-commit secret scan), `git_push` (github.com only, no force-push)
-- **Memory**: `remember_fact` (secret-redacted), `recall` (semantic search), `forget` (verified deletion)
+- **GitHub Write**: `scan_secrets`, `inspect_project`, `create_repo` (S, defaults to private), `clone_repo` (S, github.com only), `create_branch` (S), `write_project_file` (S, only `.gitignore` and `README.md`), `git_commit` (S, mandatory pre-commit secret scan), `git_push` (S, github.com only, no force-push)
+- **Memory**: `remember_fact` (secret-redacted), `recall` (semantic search), `forget` (S, verified deletion)
+- **MCP client tools**: `mcp_<server>_<tool>` for each tool you allowlist under `mcp.client.servers` (default risk: sensitive)
 - *Dangerous tools (`delete_repo`, `force_push`, `delete_file`) are strictly prohibited and do NOT exist.*
 
 ---
@@ -83,44 +88,90 @@ A complete, production-grade desktop AI assistant inspired by Jarvis. Built for 
 - Windows 10/11 (modular for Linux)
 - Python 3.11 or newer
 ```powershell
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 ```
+Optional extras in `pyproject.toml`: `ui` (PySide6) and `rag-local` (sentence-transformers CPU embedder).
 
-### 2. Run the Evaluation Suite
+**Local models (Ollama).** The local fallback LLM and the default document embedder run in Ollama:
 ```powershell
-python main.py eval
+winget install Ollama.Ollama
+ollama pull qwen2.5:3b
+ollama pull bge-m3
 ```
-**Measured Benchmark Outcomes**:
-- **Rule Router Deterministic Bypass Rate**: **70.69%** (exceeds ~70% target, <1ms latency)
-- **Semantic Router Rate**: **5.17%**
-- **LLM Fallback Rate**: **24.14%**
-- **Mean Latency**: **30.58 ms**
-- **p95 Latency**: **162.26 ms**
+Cloud providers are optional: `python main.py set-key openai` / `python main.py set-key openrouter`.
 
-### 3. Launch PySide6 Desktop GUI
-```powershell
-python main.py ui
-```
-*Visual states: IDLE, LISTENING, THINKING, SPEAKING, ERROR. Completely non-blocking background worker thread.*
-
-### 4. Interactive CLI Typed Loop
+### 2. Interactive CLI (remembers the conversation)
 ```powershell
 python main.py cli
 ```
+Each `cli` session is one conversation thread, saved in `./workspace/checkpoints.db`.
 
-### 5. One-Shot Command Execution
+### 3. One-Shot Command Execution
 ```powershell
 python main.py ask "What time is it?"
 python main.py ask "Calculate 25 * 14"
-python main.py ask "What is today's date?"
+python main.py ask "open notepad"
+python main.py ask "my name is Yash" --thread personal   # continue a named thread later
+python main.py ask "what is my name?" --thread personal
 ```
 
-### 6. Health & Configuration Validation
+### 4. Document Search (RAG) Quick Start
+Put notes and files (`.txt .md .pdf .docx .py .json .csv`) in `./notes` or `./workspace`, then:
+```powershell
+ollama pull bge-m3
+python main.py index                  # incremental: unchanged files are skipped
+python main.py index --rebuild        # after changing the embedder
+python main.py index --path .\notes\college
+python main.py search-docs "DBMS exam kab hai" -k 4
+python main.py ask "From my notes: when is my DBMS exam? Name the file."
+```
+Secrets (`.env`, `*.pem`, `*.key`, `id_rsa`, ...), files over `max_file_mb`, and links that point outside the allowed folders are never indexed.
+
+### 5. Launch PySide6 Desktop GUI
+```powershell
+python main.py ui
+```
+*Visual states: IDLE, LISTENING, THINKING, SPEAKING, ERROR. Runs on the LangGraph engine. There is no GUI confirmation dialog yet, so sensitive tools are blocked in the UI (except `direct_command_auto_approve`).*
+
+### 6. Evaluation
+```powershell
+python main.py eval                    # golden commands through the LangGraph engine (default)
+python main.py eval --engine brain     # the legacy HybridBrain
+python main.py eval --compare          # both engines; reports any rule/semantic routing difference
+python main.py eval-rag                # RAG retrieval benchmark with the offline hash embedder
+python main.py eval-rag --embedder ollama
+```
+The golden eval runs without an LLM and with a deny-all gate (no sensitive tool runs). Safe tools do run for real, so it may open a github.com tab and call the weather and GitHub APIs.
+
+**Measured on 15 Dec 2026** (Windows 11, Python 3.15.2, GTX 1060 6 GB):
+
+| Benchmark | Result |
+|---|---|
+| Golden commands (58): rule router / semantic router / no fast-path match | 44.83% / 8.62% / 46.55%, identical on `graph` and `brain` |
+| Golden commands, mean / p95 latency (graph engine, no LLM) | 20.99 ms / 25.13 ms |
+| RAG eval (15 questions), `hash` embedder | hit@1 0.8, hit@4 1.0, MRR 0.872 |
+| RAG eval (15 questions), Ollama `bge-m3` | hit@1 1.0, hit@4 1.0, MRR 1.0 |
+
+### 7. Health & Configuration Validation
 ```powershell
 python main.py check-config
 python main.py health
 python main.py set-key openai
 ```
+
+### Configuration (`jarvis/config/settings.yaml`)
+
+| Section | What it controls |
+|---|---|
+| `security.direct_command_auto_approve` | Sensitive tools a direct command may run without a prompt (default `["open_app"]`) |
+| `graph` | `max_steps` (6), `total_timeout_seconds` (60), `max_tools` (8, top-k shown to the LLM), `always_tools` (`get_time`, `search_documents`), `history_max_messages` (16), `checkpoint_path` |
+| `rag` | `enabled`, `db_path`, `sources` (must be inside `security.allowed_fs_roots`; defaults to them), `extensions`, `max_file_mb`, `chunk_size` / `chunk_overlap` (800 / 100), `embedder` (`ollama` + `bge-m3`, `sentence_transformers` or `hash`), `top_k` / `candidate_k` / `rrf_k` (4 / 20 / 60) |
+| `mcp.server` | `exposed_tools`, `allow_sensitive`, `host` (loopback only), `port` (8765) |
+| `mcp.client` | `servers` (each needs a non-empty `allowed_tools`), `result_max_chars` |
+
+All new sections have defaults, so older settings files still validate.
 
 ---
 
@@ -194,9 +245,10 @@ The test suite covers unit tests, failure drills, and end-to-end integration tes
 pytest -v
 ```
 
-**Final Verification Result**:
+**Final Verification Result** (15 Dec 2026, Windows 11, Python 3.15.2):
 ```
-============================ 187 passed in 14.10s =============================
+328 passed, 1 skipped in 42.54s
 ```
-- **0 Failures, 0 Errors, 0 Warnings**
-- All 18+ failure drills verified (network drops, 401/403, 400 bad request, 3-failure circuit trip, canary probe recovery, prompt injection safety gate, path traversal, SSRF loopback blocking, secret-blocked commits, non-github pushes).
+- The skipped test needs file-symlink rights (Developer Mode or admin) on Windows; a directory-junction test covers the same check.
+- The suite runs offline: no network, GPU, Ollama, API keys or model downloads. Live checks are marked `@pytest.mark.live`.
+- Real command output for this release is in [docs/verification/phase-10-langchain-langgraph-rag-mcp.md](docs/verification/phase-10-langchain-langgraph-rag-mcp.md).
