@@ -20,6 +20,7 @@ from jarvis.llm.base import ProviderCapabilities
 from jarvis.llm.errors import (
     AuthenticationError,
     ContextLimitError,
+    ModelNotFoundError,
     NonRetryableError,
     TransientError,
 )
@@ -131,6 +132,10 @@ class OpenAIProvider:
             if "context_length_exceeded" in str(exc).lower():
                 raise ContextLimitError(f"OpenAI context limit exceeded: {exc}", provider="openai", status_code=400) from exc
             raise NonRetryableError(f"OpenAI bad request: {exc}", provider="openai", status_code=400) from exc
+        except openai.NotFoundError as exc:
+            raise ModelNotFoundError(
+                f"OpenAI model '{self.model}' was not found (HTTP 404): {exc}", provider="openai", status_code=404
+            ) from exc
         except (openai.APITimeoutError, openai.APIConnectionError) as exc:
             raise TransientError(f"OpenAI network/timeout error: {exc}", provider="openai") from exc
         except openai.InternalServerError as exc:

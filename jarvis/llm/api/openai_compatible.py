@@ -20,6 +20,7 @@ from jarvis.llm.base import ProviderCapabilities
 from jarvis.llm.errors import (
     AuthenticationError,
     ContextLimitError,
+    ModelNotFoundError,
     NonRetryableError,
     TransientError,
 )
@@ -157,6 +158,10 @@ class OpenAICompatibleProvider:
             raise NonRetryableError(f"{self.name} bad request: {resp.text}", provider=self.name, status_code=400)
         elif resp.status_code >= 500:
             raise TransientError(f"{self.name} server error (HTTP {resp.status_code})", provider=self.name, status_code=resp.status_code)
+        elif resp.status_code == 404:
+            raise ModelNotFoundError(
+                f"{self.name}: model '{self.model}' was not found (HTTP 404)", provider=self.name, status_code=404
+            )
         elif resp.status_code != 200:
             raise TransientError(f"{self.name} unexpected status {resp.status_code}", provider=self.name, status_code=resp.status_code)
 

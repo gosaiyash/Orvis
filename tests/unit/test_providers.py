@@ -181,3 +181,64 @@ async def test_local_provider_model_not_found_raises_error() -> None:
 
         with pytest.raises(ModelNotFoundError, match="is not installed in Ollama"):
             await provider.generate([LLMMessage.user("Hi")])
+
+
+# --------------------------------------------------------------------------- HTTP 404 -> ModelNotFoundError
+@pytest.mark.asyncio
+async def test_openai_provider_model_not_found_raises_model_not_found() -> None:
+    """A 404 from an OpenAI-API server (unknown model) is ModelNotFoundError, not a retryable error."""
+    import httpx
+    import openai
+
+    provider = OpenAIProvider(model="no-such-model", api_key="sk-test-key")
+    request = httpx.Request("POST", "http://127.0.0.1:11434/v1/chat/completions")
+    not_found = openai.NotFoundError(
+        "model 'no-such-model' not found",
+        response=httpx.Response(404, request=request),
+        body={"error": {"message": "model 'no-such-model' not found"}},
+    )
+    provider._client = MagicMock()
+    provider._client.chat.completions.create = AsyncMock(side_effect=not_found)
+
+    with pytest.raises(ModelNotFoundError, match="no-such-model") as info:
+        await provider.generate([LLMMessage.user("Hi")])
+    assert info.value.status_code == 404
+    assert info.value.provider == "openai"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["compatible", "openrouter"])
+async def test_http_providers_map_404_to_model_not_found(kind: str) -> None:
+    if kind == "compatible":
+        provider = OpenAICompatibleProvider(name="localopenai", model="no-such-model",
+                                            base_url="http://127.0.0.1:11434/v1", api_key="local")
+    else:
+        provider = OpenRouterProvider(model="no-such/model", api_key="sk-or-test")
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 404
+    mock_resp.text = '{"error": "model not found"}'
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_resp):
+        with pytest.raises(ModelNotFoundError) as info:
+            await provider.generate([LLMMessage.user("Hi")])
+    assert info.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_failover_skips_missing_model_without_retry() -> None:
+    """FailoverLLM moves to the next provider at once on ModelNotFoundError (no backoff retries)."""
+    from jarvis.core.config import load_config
+    from jarvis.llm.failover import FailoverLLM
+    from jarvis.llm.messages import LLMResponse
+
+    cfg = load_config("jarvis/config/settings.yaml")
+    primary = MagicMock()
+    primary.generate = AsyncMock(side_effect=ModelNotFoundError("missing", provider="openai", status_code=404))
+    fallback = MagicMock()
+    fallback.generate = AsyncMock(return_value=LLMResponse(message=LLMMessage.assistant("from fallback"), provider="openrouter"))
+
+    llm = FailoverLLM(cfg, providers={"openai": primary, "openrouter": fallback, "ollama": MagicMock()})
+    res = await llm.generate([LLMMessage.user("Hi")])
+
+    assert res.message.content == "from fallback"
+    primary.generate.assert_called_once()  # max_retries_per_provider is 1, so a retry would make this 2

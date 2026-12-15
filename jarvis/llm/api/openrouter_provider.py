@@ -20,6 +20,7 @@ from jarvis.llm.base import ProviderCapabilities
 from jarvis.llm.errors import (
     AuthenticationError,
     ContextLimitError,
+    ModelNotFoundError,
     NonRetryableError,
     TransientError,
 )
@@ -132,6 +133,10 @@ class OpenRouterProvider:
             raise NonRetryableError(f"OpenRouter bad request: {resp.text}", provider="openrouter", status_code=400)
         elif resp.status_code >= 500:
             raise TransientError(f"OpenRouter server error (HTTP {resp.status_code}): {resp.text}", provider="openrouter", status_code=resp.status_code)
+        elif resp.status_code == 404:
+            raise ModelNotFoundError(
+                f"OpenRouter model '{self.model}' was not found (HTTP 404): {resp.text}", provider="openrouter", status_code=404
+            )
         elif resp.status_code != 200:
             raise TransientError(f"OpenRouter returned unexpected status {resp.status_code}: {resp.text}", provider="openrouter", status_code=resp.status_code)
 
