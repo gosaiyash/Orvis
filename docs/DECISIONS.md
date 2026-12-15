@@ -43,3 +43,19 @@ This file records significant design and technology choices, along with benchmar
 - **Checkpoints:** `AsyncSqliteSaver` at `graph.checkpoint_path` (gitignored `./workspace/`). `cli` uses one new thread per session; `ask` uses a fresh thread unless `--thread NAME` is given.
 - **UI threading (deviation from "run on the worker thread's own loop"):** an `aiosqlite` connection is bound to the event loop that opened it, so a new loop per Qt worker can't share the checkpointer. `BackgroundRunner` owns one loop in a daemon thread, and the Qt worker threads submit turns to it with `run_coroutine_threadsafe`. The UI gate is `safe_only_mode=True` because there is no GUI confirmation dialog yet.
 - **`AgentLoop` and `HybridBrain`** stay working and are marked legacy in their docstrings. The eval runner (`--engine brain`) and existing tests use them.
+
+## Phase 10.3: RAG over local files (`jarvis/rag/`)
+
+- **sqlite-vec (`vec0`, cosine) + SQLite FTS5 + reciprocal rank fusion, not Chroma.**
+  - *Why:* Chroma depends on `onnxruntime`, which has no Python 3.15 wheel. One SQLite file (`./workspace/rag.db`) matches the project's existing storage.
+  - *Approach:* vector top `candidate_k` and BM25 top `candidate_k` are fused with `1 / (rrf_k + rank)`. RRF needs no score calibration between cosine and BM25.
+- **Vectors are also stored as float32 blobs in `chunks`.** If `sqlite3` can't load extensions, search falls back to numpy cosine over the blobs, with one warning per process. When sqlite-vec becomes available later, the `vec0` table is rebuilt from the blobs on open.
+- **Default embedder: Ollama `bge-m3`** over `POST /api/embed`.
+  - *Why:* it is multilingual (the notes mix Hindi and English), and Ollama manages GPU memory next to `qwen2.5:3b`, so nothing large loads inside the Orvis process. `sentence-transformers` is an optional `rag-local` extra (CPU, e5 prefixes). `HashEmbedder` is for tests and offline evals only.
+- **Embedder identity:** the embedder name (e.g. `ollama:bge-m3`) and dimension are stored in `meta`. A mismatch refuses both search and incremental indexing with "Run: python main.py index --rebuild".
+- **If the query embedding fails** (e.g. Ollama is down), search logs a warning and returns keyword-only (BM25) results instead of failing. Indexing still needs the embedder.
+- **FTS5 safety:** every whitespace-separated term with a word character is double-quoted (internal quotes doubled) and the terms are joined with `OR`, so operators, quotes and brackets in user text are plain search terms.
+- **Indexing is incremental by sha256:** unchanged files are skipped, changed files have their chunks replaced, and files gone from a scanned folder are deleted. `--path DIR` must be inside a configured source, and paths stay relative to that source root.
+- **Sources:** an explicit `rag.sources` entry must resolve inside `security.allowed_fs_roots` (checked at config load with `PathValidator`). When `rag.sources` isn't set, it defaults to `allowed_fs_roots`, so older settings files with narrower roots still validate. Prohibited names and extensions now live in `jarvis/core/security.py` and are shared by `read_file` and the loaders. Symlinks or junctions that resolve outside the roots are skipped.
+- **`search_documents` output:** each passage is wrapped as `<document source="...">...</document>`. The body is capped at 1,500 characters, `</document` inside it is escaped, and the source attribute is HTML-escaped, so retrieved text can't close the tag and pose as instructions. Together with the system-prompt rule and the gate, this is the prompt-injection defence. It is tested with a scripted model that obeys an injected "call lock_screen".
+- **`RagStore` is shared across threads** (`check_same_thread=False` plus an `RLock` on every public method), because `ToolExecutor` runs tools in worker threads.

@@ -16,6 +16,25 @@ from jarvis.core.logger import get_logger
 
 logger = get_logger("jarvis.security")
 
+# Sensitive files that tools must never read or index (read_file, RAG loaders).
+_PROHIBITED_FILENAMES = {
+    ".env",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    "credentials.json",
+    "service_account.json",
+}
+
+_PROHIBITED_EXTENSIONS = {
+    ".pem",
+    ".key",
+    ".pfx",
+    ".p12",
+}
+
+
 
 class SecurityViolationError(Exception):
     """Raised when an action violates security boundary or allowlist policies."""

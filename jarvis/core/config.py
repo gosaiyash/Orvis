@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -116,9 +116,54 @@ class GraphConfig(BaseModel):
     max_steps: int = Field(default=6, ge=1, le=50)
     total_timeout_seconds: float = Field(default=60, gt=0, le=3600)
     max_tools: int = Field(default=8, ge=1, le=64)
-    always_tools: list[str] = Field(default_factory=lambda: ["get_time"])
+    always_tools: list[str] = Field(default_factory=lambda: ["get_time", "search_documents"])
     history_max_messages: int = Field(default=16, ge=1, le=500)
     checkpoint_path: str = Field(default="./workspace/checkpoints.db", min_length=1)
+
+
+class EmbedderConfig(BaseModel):
+    """Embedding model used by RAG."""
+
+    provider: Literal["ollama", "sentence_transformers", "hash"] = "ollama"
+    model: str = Field(default="bge-m3", min_length=1)
+    base_url: str = "http://127.0.0.1:11434"
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, v: str) -> str:
+        v = v.strip()
+        if not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("embedder.base_url must start with http:// or https://")
+        return v
+
+
+class RagConfig(BaseModel):
+    """Retrieval-augmented generation over local files (jarvis/rag)."""
+
+    enabled: bool = True
+    db_path: str = Field(default="./workspace/rag.db", min_length=1)
+    sources: list[str] = Field(default_factory=lambda: ["./workspace", "./notes"])
+    extensions: list[str] = Field(default_factory=lambda: [".txt", ".md", ".pdf", ".docx", ".py", ".json", ".csv"])
+    max_file_mb: float = Field(default=10, gt=0, le=500)
+    chunk_size: int = Field(default=800, ge=100, le=8000)
+    chunk_overlap: int = Field(default=100, ge=0, le=2000)
+    embedder: EmbedderConfig = Field(default_factory=EmbedderConfig)
+    top_k: int = Field(default=4, ge=1, le=50)
+    candidate_k: int = Field(default=20, ge=1, le=500)
+    rrf_k: int = Field(default=60, ge=1, le=1000)
+
+    @field_validator("extensions")
+    @classmethod
+    def normalize_extensions(cls, v: list[str]) -> list[str]:
+        return [e.lower() if e.startswith(".") else f".{e.lower()}" for e in v]
+
+    @model_validator(mode="after")
+    def validate_sizes(self) -> RagConfig:
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("rag.chunk_overlap must be smaller than rag.chunk_size")
+        if self.candidate_k < self.top_k:
+            raise ValueError("rag.candidate_k must be at least rag.top_k")
+        return self
 
 
 class JarvisConfig(BaseModel):
@@ -129,6 +174,26 @@ class JarvisConfig(BaseModel):
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     graph: GraphConfig = Field(default_factory=GraphConfig)
+    rag: RagConfig = Field(default_factory=RagConfig)
+
+    @model_validator(mode="after")
+    def validate_rag_sources_inside_allowed_roots(self) -> JarvisConfig:
+        from jarvis.core.security import PathValidator, SecurityViolationError
+
+        if "sources" not in self.rag.model_fields_set:
+            # Not set explicitly: index exactly the allowed roots (default ./workspace and ./notes),
+            # so older settings files with narrower roots keep validating.
+            self.rag.sources = list(self.security.allowed_fs_roots)
+        validator = PathValidator(allowed_roots=self.security.allowed_fs_roots)
+        for source in self.rag.sources:
+            try:
+                validator.validate_path(source)
+            except SecurityViolationError as exc:
+                raise ValueError(
+                    f"rag.sources entry '{source}' is outside security.allowed_fs_roots "
+                    f"{self.security.allowed_fs_roots}: {exc}"
+                ) from exc
+        return self
 
 
 # Common patterns for hardcoded secrets that must NOT be present in YAML

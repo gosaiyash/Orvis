@@ -59,5 +59,24 @@ graph:
   max_tools: 8                 # tools shown to the LLM per step (top-k by relevance)
   always_tools:                # always shown to the LLM, if registered
     - "get_time"
+    - "search_documents"
   history_max_messages: 16     # conversation messages sent to the LLM
   checkpoint_path: "./workspace/checkpoints.db"
+
+rag:
+  enabled: true
+  db_path: "./workspace/rag.db"
+  sources:                     # must be inside security.allowed_fs_roots
+    - "./workspace"
+    - "./notes"
+  extensions: [".txt", ".md", ".pdf", ".docx", ".py", ".json", ".csv"]
+  max_file_mb: 10
+  chunk_size: 800
+  chunk_overlap: 100
+  embedder:
+    provider: "ollama"         # ollama | sentence_transformers | hash (hash is for tests only)
+    model: "bge-m3"
+    base_url: "http://127.0.0.1:11434"
+  top_k: 4
+  candidate_k: 20
+  rrf_k: 60

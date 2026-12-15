@@ -10,5 +10,6 @@ def load_all_skills() -> None:
     from jarvis.skills.github import github_read_tools, github_write_tools
     from jarvis.skills.memory import memory_tools
     from jarvis.skills.productivity import productivity_tools
+    from jarvis.skills.rag import rag_tools
     from jarvis.skills.system import app_tool, system_tools
     from jarvis.skills.web import web_tools

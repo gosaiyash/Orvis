@@ -1,0 +1,12 @@
+GPU and local model setup notes
+
+Machine: GTX 1060 with 6 GB VRAM, 8 GB system RAM, Windows 11.
+NVIDIA driver 566.36 installed. CUDA works for Ollama without a separate toolkit install.
+
+Ollama models:
+- qwen2.5:3b for chat. It uses about 2.3 GB of VRAM with the default context.
+- bge-m3 for embeddings, about 1.2 GB. Both fit in VRAM together.
+- 7B models spill into system RAM and get slow (around 4 tokens per second).
+
+Tip: set OLLAMA_KEEP_ALIVE=10m so the chat model stays loaded between questions.
+If VRAM runs out, close Chrome first because hardware acceleration takes about 400 MB.

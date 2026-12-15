@@ -1,0 +1,33 @@
+# RAG retrieval benchmark: each question names the fixture file that answers it.
+# Some questions are Hinglish on purpose (the notes mix Hindi and English).
+questions:
+  - question: "Goa ki flight kis time pe hai?"
+    expected_source: goa_trip_plan.md
+  - question: "Which hotel did I book near Baga beach?"
+    expected_source: goa_trip_plan.md
+  - question: "How much VRAM does qwen2.5:3b use on my GPU?"
+    expected_source: gpu_setup_notes.txt
+  - question: "What should I do if VRAM runs out while using Ollama?"
+    expected_source: gpu_setup_notes.txt
+  - question: "Dal kitni seeti tak pakani hai pressure cooker mein?"
+    expected_source: dal_tadka_recipe.md
+  - question: "tadka ke liye kaunsa masala lagta hai"
+    expected_source: dal_tadka_recipe.md
+  - question: "Why did we choose sqlite-vec over Chroma?"
+    expected_source: orvis_meeting_notes.md
+  - question: "When is the MCP server demo deadline?"
+    expected_source: orvis_meeting_notes.md
+  - question: "How much do I pay for rent every month?"
+    expected_source: monthly_budget_2026.csv
+  - question: "What is my monthly SIP savings amount?"
+    expected_source: monthly_budget_2026.csv
+  - question: "DBMS ka exam kab hai?"
+    expected_source: exam_schedule.txt
+  - question: "When can I download the hall ticket?"
+    expected_source: exam_schedule.txt
+  - question: "What exercises are on Monday in my workout plan?"
+    expected_source: workout_plan.json
+  - question: "Which Wi-Fi channel should the 5 GHz network use?"
+    expected_source: wifi_router_notes.md
+  - question: "Raat ko internet band ho jaye toh kya restart karna hai?"
+    expected_source: wifi_router_notes.md

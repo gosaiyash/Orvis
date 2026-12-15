@@ -1,0 +1,9 @@
+Semester exam schedule (Winter)
+
+DBMS ka exam 12 January ko hai, subah 10 baje, Hall B mein.
+Operating Systems ka paper 15 January ko, dopahar 2 baje.
+Computer Networks 18 January, subah 10 baje.
+Machine Learning elective 21 January ko hoga, isme open book allowed nahi hai.
+
+Practical viva: DBMS lab 8 January, OS lab 9 January.
+Hall ticket college portal se 5 January ke baad download karna hai.

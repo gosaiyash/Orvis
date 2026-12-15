@@ -1,0 +1,13 @@
+{
+  "name": "Beginner strength plan",
+  "days_per_week": 4,
+  "schedule": {
+    "monday": ["squats 3x10", "push-ups 3x12", "plank 3x40s"],
+    "tuesday": ["brisk walk 30 min", "stretching 10 min"],
+    "thursday": ["deadlift 3x8", "dumbbell rows 3x10", "lunges 3x10"],
+    "saturday": ["jogging 20 min", "skipping 5 x 100"]
+  },
+  "rest_days": ["wednesday", "friday", "sunday"],
+  "protein_goal_grams": 90,
+  "notes": "Increase weight by 2.5 kg only when all sets feel easy."
+}

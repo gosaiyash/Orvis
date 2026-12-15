@@ -152,6 +152,13 @@ def cmd_health(args: argparse.Namespace) -> int:
     return 0 if (all_critical_passed and any_llm_ready) else 0  # CLI returns 0 for report generation
 
 
+def _configure_rag(cfg) -> None:
+    """Make search_documents use this configuration (honours --config)."""
+    from jarvis.skills.rag.rag_tools import configure_rag
+
+    configure_rag(cfg)
+
+
 def _console_gate(cfg):
     """Safety gate that asks on the console, with the configured direct-command auto-approve list."""
     from jarvis.core.gate import ConsoleConfirmationHandler, SafetyGate
@@ -179,6 +186,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
     load_all_skills()
     cfg = load_config(args.config)
+    _configure_rag(cfg)
     query = args.query.strip()
     thread_id = args.thread or f"ask-{uuid.uuid4()}"
 
@@ -214,6 +222,7 @@ def cmd_cli(args: argparse.Namespace) -> int:
 
     load_all_skills()
     cfg = load_config(args.config)
+    _configure_rag(cfg)
     thread_id = f"cli-{uuid.uuid4()}"
 
     print("=" * 60)
@@ -268,6 +277,7 @@ def cmd_ui(args: argparse.Namespace) -> int:
 
     load_all_skills()
     cfg = load_config(args.config)
+    _configure_rag(cfg)
     # No GUI confirmation dialog yet, so sensitive tools are blocked (except the
     # configured direct-command auto-approve list) instead of prompting on a console.
     gate = SafetyGate(safe_only_mode=True, direct_command_auto_approve=cfg.security.direct_command_auto_approve)
@@ -311,6 +321,87 @@ def cmd_eval(args: argparse.Namespace) -> int:
         return 1
 
 
+def _open_rag_service(args: argparse.Namespace):
+    from jarvis.rag.service import RagService
+
+    cfg = load_config(args.config)
+    if not cfg.rag.enabled:
+        raise RuntimeError("RAG is disabled (rag.enabled is false in settings.yaml).")
+    return RagService(cfg.rag, cfg.security.allowed_fs_roots)
+
+
+def cmd_index(args: argparse.Namespace) -> int:
+    """Index (or incrementally re-index) the configured RAG sources."""
+    try:
+        service = _open_rag_service(args)
+    except Exception as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    try:
+        report = service.index(rebuild=args.rebuild, path=args.path)
+    except Exception as exc:
+        print(f"[ERROR] Indexing failed: {exc}")
+        return 1
+    finally:
+        service.close()
+
+    print("=" * 60)
+    print("  ORVIS DOCUMENT INDEX")
+    print("=" * 60)
+    print(f"  Embedder:        {service.embedder_name}")
+    print(f"  Vector search:   {'sqlite-vec' if service.store.vec_enabled else 'numpy fallback'}")
+    print(f"  Files indexed:   {report.indexed}")
+    print(f"  Files unchanged: {report.unchanged}")
+    print(f"  Files skipped:   {len(report.skipped)}")
+    for path, reason in report.skipped:
+        print(f"    - {path}: {reason}")
+    print(f"  Files removed:   {report.removed}")
+    print(f"  Total chunks:    {report.chunks}")
+    print(f"  Elapsed:         {report.elapsed_seconds:.2f}s")
+    return 0
+
+
+def cmd_search_docs(args: argparse.Namespace) -> int:
+    """Search the document index and print the passages with their sources."""
+    try:
+        service = _open_rag_service(args)
+    except Exception as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    try:
+        results = service.search(args.query, k=args.k)
+    except Exception as exc:
+        print(f"[ERROR] Search failed: {exc}")
+        return 1
+    finally:
+        service.close()
+
+    if not results:
+        print("No matching passages. (Has the index been built? Run: python main.py index)")
+        return 0
+    for i, r in enumerate(results, start=1):
+        print(f"[{i}] {r['source']} (chunk {r['chunk']}, score {r['score']:.4f})")
+        print(f"    {r['text']}\n")
+    return 0
+
+
+def cmd_eval_rag(args: argparse.Namespace) -> int:
+    """Run the RAG retrieval benchmark (hit@1, hit@4, MRR)."""
+    from evals.rag_eval import print_rag_report, run_rag_eval
+
+    kwargs = {}
+    if args.embedder == "ollama":
+        cfg = load_config(args.config)
+        kwargs = {"model": cfg.rag.embedder.model, "base_url": cfg.rag.embedder.base_url}
+    try:
+        res = run_rag_eval(args.embedder, **kwargs)
+    except Exception as exc:
+        print(f"[ERROR] RAG evaluation failed: {exc}")
+        return 1
+    print_rag_report(res)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build command-line parser."""
     parser = argparse.ArgumentParser(
@@ -349,6 +440,22 @@ def build_parser() -> argparse.ArgumentParser:
     ask_parser.add_argument("--thread", default=None,
                             help="Conversation thread name to continue (default: a fresh thread)")
     ask_parser.set_defaults(func=cmd_ask)
+
+    # RAG commands
+    index_parser = subparsers.add_parser("index", help="Index notes and workspace files for document search")
+    index_parser.add_argument("--rebuild", action="store_true", help="Drop the index and rebuild it from scratch")
+    index_parser.add_argument("--path", default=None, help="Only (re)index this folder inside a configured source")
+    index_parser.set_defaults(func=cmd_index)
+
+    search_parser = subparsers.add_parser("search-docs", help="Search indexed documents")
+    search_parser.add_argument("query", help="What to look for")
+    search_parser.add_argument("-k", type=int, default=4, help="Number of passages (default 4)")
+    search_parser.set_defaults(func=cmd_search_docs)
+
+    eval_rag_parser = subparsers.add_parser("eval-rag", help="Run the RAG retrieval benchmark")
+    eval_rag_parser.add_argument("--embedder", choices=["hash", "ollama"], default="hash",
+                                 help="Embedder to evaluate (hash needs no downloads)")
+    eval_rag_parser.set_defaults(func=cmd_eval_rag)
 
     # health command
     health_parser = subparsers.add_parser("health", help="Run provider health checks")

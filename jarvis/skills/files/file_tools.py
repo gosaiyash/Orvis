@@ -12,28 +12,14 @@ from pathlib import Path
 
 from jarvis.core.logger import get_logger
 from jarvis.core.registry import tool
-from jarvis.core.security import PathValidator, SecurityViolationError
+from jarvis.core.security import (
+    _PROHIBITED_EXTENSIONS,
+    _PROHIBITED_FILENAMES,
+    PathValidator,
+    SecurityViolationError,
+)
 
 logger = get_logger("jarvis.file_tools")
-
-# Block reading known sensitive files directly through read_file
-_PROHIBITED_FILENAMES = {
-    ".env",
-    "id_rsa",
-    "id_ed25519",
-    "id_ecdsa",
-    "id_dsa",
-    "credentials.json",
-    "service_account.json",
-}
-
-_PROHIBITED_EXTENSIONS = {
-    ".pem",
-    ".key",
-    ".pfx",
-    ".p12",
-}
-
 
 def _get_validator() -> PathValidator:
     """Return a PathValidator configured for the workspace and notes directories."""

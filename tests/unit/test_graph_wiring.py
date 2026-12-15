@@ -43,7 +43,7 @@ def test_old_yaml_without_graph_section_gets_defaults(sample_valid_config_yaml) 
     assert cfg.graph.max_steps == 6
     assert cfg.graph.total_timeout_seconds == 60
     assert cfg.graph.max_tools == 8
-    assert cfg.graph.always_tools == ["get_time"]
+    assert cfg.graph.always_tools == ["get_time", "search_documents"]
     assert cfg.graph.history_max_messages == 16
     assert cfg.graph.checkpoint_path == "./workspace/checkpoints.db"
 
