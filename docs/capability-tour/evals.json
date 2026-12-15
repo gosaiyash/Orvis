@@ -1,0 +1,23 @@
+[
+  {
+    "section": "evals",
+    "ability": "benchmark: eval --compare",
+    "how": "python main.py eval --compare",
+    "status": "PASS",
+    "detail": "JARVIS BENCHMARK & EVALUATION REPORT (engine: brain) | Rule Router Deterministic Rate: 44.83% (~70% target) | Semantic Router Rate:          8.62% | LLM Invocation Fallback Rate:   46.55% | Mean Latency:                  25.0 ms | JARVIS BENCHMARK & EVALUATION REPORT (engine: graph) | Rule Router Deterministic Rate: 44.83% (~70% target) | Semantic Router Rate:          8.62% | LLM Invocation Fallback Rate:   46.55% | Mean Latency:                  20.92 ms | Engine comparison: brain vs graph over 58 cases | Rule and semantic routing: IDENTICAL (layer and tool match for every case)"
+  },
+  {
+    "section": "evals",
+    "ability": "benchmark: eval-rag",
+    "how": "python main.py eval-rag",
+    "status": "PASS",
+    "detail": "Embedder:        hash:256  (vector search: sqlite-vec) | hit@1:           0.8 | hit@4:           1.0 | MRR:             0.872"
+  },
+  {
+    "section": "evals",
+    "ability": "benchmark: eval-rag --embedder ollama",
+    "how": "python main.py eval-rag --embedder ollama",
+    "status": "PASS",
+    "detail": "Embedder:        ollama:bge-m3  (vector search: sqlite-vec) | hit@1:           1.0 | hit@4:           1.0 | MRR:             1.0"
+  }
+]

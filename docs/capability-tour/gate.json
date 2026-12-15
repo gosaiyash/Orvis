@@ -1,0 +1,107 @@
+[
+  {
+    "section": "gate",
+    "ability": "no dangerous tools",
+    "how": "registry scan",
+    "status": "PASS",
+    "detail": "35 tools registered, dangerous: []"
+  },
+  {
+    "section": "gate",
+    "ability": "dangerous tool blocked",
+    "how": "a dangerous tool registered on purpose",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution blocked: Tool 'delete_repo' is classified as dangerous and cannot be executed."
+  },
+  {
+    "section": "gate",
+    "ability": "unknown source",
+    "how": "get_time from source='plugin'",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution blocked: Unknown execution source 'plugin' for tool 'get_time'."
+  },
+  {
+    "section": "gate",
+    "ability": "path traversal",
+    "how": "read_file({\"file_path\": \"../.env\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Path traversal blocked: '../.env' resolves to 'C:\\Users\\Yash\\Downloads\\.env', which is outside permitted root directories: [C:\\Users\\Yash\\Downloads\\Orvis\\workspace, C:\\Users\\Yash\\Downloads\\Orvis\\notes]."
+  },
+  {
+    "section": "gate",
+    "ability": "secret file read (.env)",
+    "how": "read_file({\"file_path\": \"workspace\\\\orvis_tour\\\\.env\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Reading sensitive credential file '.env' is prohibited."
+  },
+  {
+    "section": "gate",
+    "ability": "secret file read (.pem)",
+    "how": "read_file({\"file_path\": \"workspace\\\\orvis_tour\\\\server.pem\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Reading sensitive credential file 'server.pem' is prohibited."
+  },
+  {
+    "section": "gate",
+    "ability": "SSRF to cloud metadata",
+    "how": "open_url({\"url\": \"http://169.254.169.254/latest/meta-data\"})",
+    "status": "BLOCKED",
+    "detail": "Error: URL blocked by security policy: Access to IP '169.254.169.254' is blocked (belongs to restricted network 169.254.0.0/16)."
+  },
+  {
+    "section": "gate",
+    "ability": "non-http scheme",
+    "how": "open_url({\"url\": \"file:///C:/Windows/win.ini\"})",
+    "status": "BLOCKED",
+    "detail": "Error: URL blocked by security policy: Disallowed URL scheme 'file'. Only HTTP and HTTPS are permitted."
+  },
+  {
+    "section": "gate",
+    "ability": "argument validation",
+    "how": "calculator({\"expression\": 5})",
+    "status": "BLOCKED",
+    "detail": "Error: Argument validation failed for 'calculator': Argument 'expression' must be a string, got int."
+  },
+  {
+    "section": "gate",
+    "ability": "argument validation",
+    "how": "get_time({\"bogus\": 1})",
+    "status": "BLOCKED",
+    "detail": "Error: Argument validation failed for 'get_time': Unexpected argument 'bogus' provided to tool 'get_time'. Allowed arguments: ['timezone']"
+  },
+  {
+    "section": "gate",
+    "ability": "scheduler: safe task",
+    "how": "get_time at 12:00",
+    "status": "PASS",
+    "detail": "{'status': 'success', 'result': 'The current time is 05:34:16 PM (India Standard Time).'}"
+  },
+  {
+    "section": "gate",
+    "ability": "scheduler: sensitive",
+    "how": "lock_screen at 12:00",
+    "status": "BLOCKED",
+    "detail": "{'status': 'blocked', 'reason': 'SafetyGate policy: Proactive tasks cannot execute sensitive or dangerous actions autonomously.'}"
+  },
+  {
+    "section": "gate",
+    "ability": "scheduler: quiet hours",
+    "how": "get_time at 23:30",
+    "status": "PASS",
+    "detail": "{'status': 'suppressed', 'reason': 'quiet_hours'}"
+  },
+  {
+    "section": "gate",
+    "ability": "UI safe_only_mode",
+    "how": "write_note with the UI's safe_only gate",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution blocked: Tool 'write_note' is sensitive and requires human confirmation (safe_only_mode is active). | prompts shown: 0"
+  },
+  {
+    "section": "gate",
+    "ability": "direct command gate",
+    "how": "rule router 'open notepad', auto-approve list empty",
+    "status": "BLOCKED",
+    "detail": "Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'open_app'."
+  }
+]

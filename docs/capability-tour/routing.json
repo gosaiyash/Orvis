@@ -1,0 +1,51 @@
+[
+  {
+    "section": "routing",
+    "ability": "graph turn: rule_router",
+    "how": "What time is it?",
+    "status": "PASS",
+    "detail": "tools=['get_time'] latency=100ms answer=The current time is 05:34:36 PM (India Standard Time)."
+  },
+  {
+    "section": "routing",
+    "ability": "graph turn: rule_router",
+    "how": "calculate 25 * 14",
+    "status": "PASS",
+    "detail": "tools=['calculator'] latency=30ms answer=25 * 14 = 350"
+  },
+  {
+    "section": "routing",
+    "ability": "graph turn: semantic_router",
+    "how": "display current system time",
+    "status": "PASS",
+    "detail": "tools=['get_time'] latency=62ms answer=The current time is 05:34:36 PM (India Standard Time)."
+  },
+  {
+    "section": "routing",
+    "ability": "graph turn: llm_agent",
+    "how": "What is 15% of 2400? Use the calculator.",
+    "status": "PASS",
+    "detail": "tools=['calculator'] latency=10618ms answer=15% of 2400 is 360."
+  },
+  {
+    "section": "routing",
+    "ability": "graph turn: llm_agent",
+    "how": "My name is Yash and I am preparing for my DBMS exam.",
+    "status": "PASS",
+    "detail": "tools=[] latency=1079ms answer=That's great, Yash! What specific information or help do you need regarding DBMS for your exam preparation?"
+  },
+  {
+    "section": "routing",
+    "ability": "graph turn: llm_agent",
+    "how": "What is my name and which exam am I preparing for?",
+    "status": "PASS",
+    "detail": "tools=[] latency=839ms answer=Your name is Yash and you are preparing for a DBMS exam. What specific information or help do you need regarding DBMS for your exam preparation?"
+  },
+  {
+    "section": "routing",
+    "ability": "graph turn: semantic_router",
+    "how": "please lock the workstation screen",
+    "status": "BLOCKED",
+    "detail": "tools=['lock_screen'] latency=49ms answer=Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'lock_screen'."
+  }
+]

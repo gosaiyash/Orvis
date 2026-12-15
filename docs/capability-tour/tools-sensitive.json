@@ -1,0 +1,86 @@
+[
+  {
+    "section": "tools-sensitive",
+    "ability": "lock_screen",
+    "how": "lock_screen({})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'lock_screen'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "open_app",
+    "how": "open_app({\"app_name\": \"notepad\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'open_app'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "screenshot",
+    "how": "screenshot({\"output_name\": \"tour.png\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'screenshot'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "write_note",
+    "how": "write_note({\"title\": \"tour_note\", \"content\": \"should not be written\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'write_note'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "forget",
+    "how": "forget({\"memory_id\": 1})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'forget'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "create_repo",
+    "how": "create_repo({\"name\": \"orvis-tour-test\", \"private\": true})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'create_repo'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "clone_repo",
+    "how": "clone_repo({\"repo_url\": \"https://github.com/gosaiyash/Orvis\", \"target_dir\": \"workspace\\\\orvis_tour\\\\clone\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'clone_repo'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "create_branch",
+    "how": "create_branch({\"repo_path\": \"workspace\\\\orvis_tour\\\\project\", \"branch_name\": \"tour\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'create_branch'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "write_project_file",
+    "how": "write_project_file({\"repo_path\": \"workspace\\\\orvis_tour\\\\project\", \"filename\": \"README.md\", \"content\": \"x\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'write_project_file'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "git_commit",
+    "how": "git_commit({\"repo_path\": \"workspace\\\\orvis_tour\\\\project\", \"message\": \"tour\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'git_commit'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "git_push",
+    "how": "git_push({\"repo_path\": \"workspace\\\\orvis_tour\\\\project\"})",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'git_push'."
+  },
+  {
+    "section": "tools-sensitive",
+    "ability": "side-effect check",
+    "how": "no note, clone or screenshot file was created",
+    "status": "PASS",
+    "detail": "gate asked 11 times: ['lock_screen', 'open_app', 'screenshot', 'write_note', 'forget', 'create_repo', 'clone_repo', 'create_branch', 'write_project_file', 'git_commit', 'git_push']"
+  }
+]

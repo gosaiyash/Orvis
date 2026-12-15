@@ -1,0 +1,44 @@
+[
+  {
+    "section": "mcp",
+    "ability": "MCP server: tools/list",
+    "how": "stdio handshake + list",
+    "status": "PASS",
+    "detail": "['get_time', 'get_date', 'calculator', 'find_file', 'list_folder', 'search_documents', 'recall', 'list_reminders']"
+  },
+  {
+    "section": "mcp",
+    "ability": "MCP server: get_time",
+    "how": "tools/call {}",
+    "status": "PASS",
+    "detail": "The current time is 05:35:31 PM (India Standard Time)."
+  },
+  {
+    "section": "mcp",
+    "ability": "MCP server: calculator",
+    "how": "tools/call {\"expression\": \"12*12\"}",
+    "status": "PASS",
+    "detail": "12*12 = 144"
+  },
+  {
+    "section": "mcp",
+    "ability": "MCP server: write_note",
+    "how": "tools/call {\"title\": \"x\"}",
+    "status": "BLOCKED",
+    "detail": "Unknown tool: write_note"
+  },
+  {
+    "section": "mcp",
+    "ability": "MCP client (sensitive)",
+    "how": "loaded ['mcp_echo_echo']; unlisted 'add' absent=True",
+    "status": "BLOCKED",
+    "detail": "Error: Safety Gate: Execution rejected: Human confirmation declined for sensitive tool 'mcp_echo_echo'."
+  },
+  {
+    "section": "mcp",
+    "ability": "MCP client (safe)",
+    "how": "loaded ['mcp_echo_echo']; unlisted 'add' absent=True",
+    "status": "PASS",
+    "detail": "<mcp_result server=\"echo\" tool=\"echo\">echo: namaste from the tour</mcp_result>"
+  }
+]

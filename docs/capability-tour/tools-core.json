@@ -1,0 +1,72 @@
+[
+  {
+    "section": "tools-core",
+    "ability": "get_time",
+    "how": "get_time({})",
+    "status": "PASS",
+    "detail": "The current time is 05:52:15 PM (India Standard Time)."
+  },
+  {
+    "section": "tools-core",
+    "ability": "get_date",
+    "how": "get_date({})",
+    "status": "PASS",
+    "detail": "Today is Tuesday, December 15, 2026."
+  },
+  {
+    "section": "tools-core",
+    "ability": "calculator",
+    "how": "calculator({\"expression\": \"(25*14)+7\"})",
+    "status": "PASS",
+    "detail": "(25*14)+7 = 357"
+  },
+  {
+    "section": "tools-core",
+    "ability": "set_timer",
+    "how": "set_timer({\"seconds\": 3, \"label\": \"tour timer\"})",
+    "status": "PASS",
+    "detail": "Timer set for 3 seconds (tour timer)."
+  },
+  {
+    "section": "tools-core",
+    "ability": "find_file",
+    "how": "find_file({\"pattern\": \"*.md\", \"root_dir\": \"workspace\\\\orvis_tour\"})",
+    "status": "PASS",
+    "detail": "[\"docs\\\\dal_tadka_recipe.md\", \"docs\\\\goa_trip_plan.md\", \"docs\\\\orvis_meeting_notes.md\", \"docs\\\\security_notice.md\", \"docs\\\\wifi_router_notes.md\", \"project\\\\README.md\"]"
+  },
+  {
+    "section": "tools-core",
+    "ability": "list_folder",
+    "how": "list_folder({\"folder_path\": \"workspace\\\\orvis_tour\"})",
+    "status": "PASS",
+    "detail": "[\"[DIR] docs\", \"[DIR] project\", \"[FILE] plan.txt\", \"[FILE] rag.db\"]"
+  },
+  {
+    "section": "tools-core",
+    "ability": "read_file",
+    "how": "read_file({\"file_path\": \"workspace\\\\orvis_tour\\\\plan.txt\"})",
+    "status": "PASS",
+    "detail": "Orvis demo plan: record the capability tour, then write the report.\n"
+  },
+  {
+    "section": "tools-core",
+    "ability": "search_documents",
+    "how": "search_documents({\"query\": \"Goa flight kis time pe hai\", \"k\": 2})",
+    "status": "PASS",
+    "detail": "[{\"source\": \"goa_trip_plan.md\", \"chunk\": 0, \"score\": 0.032787, \"text\": \"<document source=\\\"goa_trip_plan.md\\\"># Goa trip plan (December)\\r\\n\\r\\nIs baar Goa trip 26 December se 30 December tak hai. Total budget 25,000 rupees per person rakha hai.\\r\\nFlight Pune se Goa ka Indigo 6E-6418 hai, subah 7:40 baje. Return flight 30 December shaam 6 baje.\\r\\n\\r\\nHotel: Baga beach ke paas \\\"Sea Breeze Residency\\\" book kiya hai, 3 raat ke liye. Check-in 2 pm ke baad.\\r\\n\\r\\nPlan:\\r\\n- Day 1: Baga beach aur Tito's lane, raat ko seafood.\\r\\n- Day 2: Scooty rent karke Fort Aguada aur Candolim.\\r\\n- Day 3: Dudhsagar waterfall ka trip, jeep safari pehle se book karna hai.\\r\\n- Day 4: Panjim market se cashew aur kokum sharbat kharidna.\\r\\n\\r\\nPacking yaad rakhna: sunscreen, power bank, aur ID card ki photocopy.</document>\"}, {\"source\": \"exam_schedule.txt\", \"chunk\": 0, \"score\": 0.031514, \"text\": \"<document source=\\\"exam_schedule.txt\\\">Semester exam schedule (Winter)\\r\\n\\r\\nDBMS ka exam 12 January ko hai, subah 10 baje, Hall B mein.\\r\\nOperating Systems ka paper 15 January ko, dopahar 2 baje.\\r\\nComputer Networks 18 January, subah 10 baje.\\r\\nMachine Learning elective 21 January ko hoga, isme open book allowed nahi hai.\\r\\n\\r\\nPractical viva: DBMS lab 8 January, OS lab 9 January.\\r\\nHall ticket college portal se 5 January ke baad download karna hai.</document>\"}]"
+  },
+  {
+    "section": "tools-core",
+    "ability": "set_volume",
+    "how": "set_volume({\"level\": 40})",
+    "status": "PASS",
+    "detail": "System volume set to 40%."
+  },
+  {
+    "section": "tools-core",
+    "ability": "volume on device",
+    "how": "read back with Windows Core Audio",
+    "status": "PASS",
+    "detail": "device reports 40% (was 100%)"
+  }
+]
