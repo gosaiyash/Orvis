@@ -106,6 +106,8 @@ class SecurityConfig(BaseModel):
     allowed_fs_roots: list[str] = Field(default_factory=lambda: ["./workspace", "./notes"])
     app_allowlist: list[str] = Field(default_factory=lambda: ["chrome", "notepad", "calc"])
     require_confirmation_for_sensitive: bool = True
+    # Sensitive tools a direct rule-router command may run without a confirmation prompt.
+    direct_command_auto_approve: list[str] = Field(default_factory=lambda: ["open_app"])
 
 
 class JarvisConfig(BaseModel):

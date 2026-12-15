@@ -18,6 +18,7 @@ from typing import Any
 import yaml
 
 from jarvis.core.brain import HybridBrain
+from jarvis.core.gate import CallbackConfirmationHandler, SafetyGate
 from jarvis.core.logger import get_logger
 from jarvis.core.registry import default_registry
 from jarvis.core.router import RuleRouter
@@ -77,7 +78,13 @@ async def run_evaluations(eval_file: str | Path = "./evals/commands.yaml") -> Ev
     result = EvalBenchmarkResult()
     result.total_cases = len(cases)
 
-    rule_router = RuleRouter()
+    # The benchmark measures routing, not side effects: deny every confirmation and
+    # auto-approve nothing, so sensitive tools (open_app, lock_screen, git_push, ...) never run.
+    eval_gate = SafetyGate(
+        confirmation_handler=CallbackConfirmationHandler(lambda *_: False),
+        direct_command_auto_approve=[],
+    )
+    rule_router = RuleRouter(gate=eval_gate)
     semantic_router = SemanticRouter(confidence_threshold=0.2)
     brain = HybridBrain(rule_router=rule_router, semantic_router=semantic_router)
 

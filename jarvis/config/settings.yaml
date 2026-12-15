@@ -48,3 +48,7 @@ security:
     - "notepad"
     - "calc"
   require_confirmation_for_sensitive: true
+  # Sensitive tools that run without a prompt when you ask for them directly
+  # (rule-router commands such as "open chrome"). Everything else still asks.
+  direct_command_auto_approve:
+    - "open_app"

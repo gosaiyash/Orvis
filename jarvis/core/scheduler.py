@@ -16,6 +16,7 @@ from datetime import datetime, time as dtime, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
+from jarvis.core.executor import ToolExecutor
 from jarvis.core.gate import SafetyGate
 from jarvis.core.logger import get_logger
 from jarvis.core.registry import ToolRegistry, default_registry
@@ -60,9 +61,11 @@ class ProactiveScheduler:
         quiet_hours_end: dtime = dtime(7, 0),    # 7:00 AM
         max_events_per_hour: int = 15,
         dedup_window_seconds: float = 60.0,
+        executor: ToolExecutor | None = None,
     ) -> None:
         self.registry = registry or default_registry
         self.safety_gate = safety_gate or SafetyGate()
+        self.executor = executor or ToolExecutor(registry=self.registry, gate=self.safety_gate)
         self.timezone = ZoneInfo(tz_name)
         self.quiet_hours_start = quiet_hours_start
         self.quiet_hours_end = quiet_hours_end
@@ -146,14 +149,15 @@ class ProactiveScheduler:
                 "reason": f"SafetyGate policy: Proactive tasks cannot execute sensitive or dangerous actions autonomously.",
             }
 
-        # 6. Execute safe tool
-        try:
-            result = tool_def.func(**task.arguments)
+        # 6. Execute safe tool (argument validation, gate with source="scheduler", timeout, audit)
+        tool_res = self.executor.execute(
+            task.tool_name, task.arguments, source="scheduler", interaction_id=f"scheduler-{task.task_id}"
+        )
+        if tool_res.success:
             task.last_run_timestamp = now_ts
             task.run_count += 1
             self._recent_events.append(now_ts)
             logger.info(f"Proactive task '{task.name}' executed successfully.")
-            return {"status": "success", "result": result}
-        except Exception as exc:
-            logger.error(f"Proactive task '{task.name}' raised error: {exc}")
-            return {"status": "error", "reason": str(exc)}
+            return {"status": "success", "result": tool_res.result}
+        logger.error(f"Proactive task '{task.name}' failed: {tool_res.error}")
+        return {"status": "error", "reason": tool_res.error}

@@ -4,6 +4,9 @@ Decision Pipeline:
 1. RuleRouter: Evaluates deterministic commands, aliases, and explicit patterns (<1ms).
 2. SemanticRouter: Evaluates ambiguous intents via local semantic similarity and top-k tool retrieval.
 3. AgentLoop: Invokes LLM failover reasoning only when previous layers cannot confidently resolve.
+
+Every tool run goes through ToolExecutor and the SafetyGate (rule tier: source="user_direct",
+semantic tier: source="semantic", agent tier: source="agent").
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from jarvis.core.agent import AgentLoop
+from jarvis.core.executor import ToolExecutor
 from jarvis.core.logger import get_logger
 from jarvis.core.router import RouteDecision, RuleRouter
 from jarvis.core.semantic_router import SemanticRouter, SemanticToolRetriever
@@ -48,10 +52,13 @@ class HybridBrain:
         rule_router: RuleRouter | None = None,
         semantic_router: SemanticRouter | None = None,
         agent_loop: AgentLoop | None = None,
+        executor: ToolExecutor | None = None,
     ) -> None:
-        self.rule_router = rule_router or RuleRouter()
+        self.rule_router = rule_router or RuleRouter(executor=executor)
         self.semantic_router = semantic_router or SemanticRouter()
         self.agent_loop = agent_loop
+        # Semantic-tier runs share the rule router's executor (and so its gate) unless one is given.
+        self.executor = executor or self.rule_router.executor
 
     async def decide_and_execute(self, query: str) -> BrainDecision:
         """Route and execute user query through the 3-tier hybrid decision pipeline."""
@@ -76,18 +83,27 @@ class HybridBrain:
                 # If tool has no required arguments, execute directly
                 required = tool_def.parameters_schema.get("required", [])
                 if not required:
-                    try:
-                        res = tool_def.func()
+                    tool_res = await self.executor.aexecute(tool_def.name, {}, source="semantic")
+                    if tool_res.success:
                         logger.info(f"[BRAIN] Resolved by SemanticRouter: tool='{tool_def.name}' (score={confidence})")
                         return BrainDecision(
                             query=clean_query,
                             layer_used="semantic_router",
-                            result=res,
+                            result=tool_res.result,
                             tool_name=tool_def.name,
                             confidence=confidence,
                         )
-                    except Exception as exc:
-                        logger.warning(f"Semantic execution error: {exc}")
+                    if tool_res.error and tool_res.error.startswith("Safety Gate: "):
+                        # The gate refused (e.g. confirmation declined): report it, don't escalate to the LLM.
+                        logger.info(f"[BRAIN] SemanticRouter tool '{tool_def.name}' refused by Safety Gate.")
+                        return BrainDecision(
+                            query=clean_query,
+                            layer_used="semantic_router",
+                            result=f"Error: {tool_res.error}",
+                            tool_name=tool_def.name,
+                            confidence=confidence,
+                        )
+                    logger.warning(f"Semantic execution error: {tool_res.error}")
 
         # Tier 3: LLM Agent Loop (complex/multi-step reasoning)
         if self.agent_loop:
@@ -96,7 +112,7 @@ class HybridBrain:
             return BrainDecision(
                 query=clean_query,
                 layer_used="llm_agent",
-                result=agent_res.final_answer,
+                result=agent_res.final_text,
                 confidence=0.8,
             )
 

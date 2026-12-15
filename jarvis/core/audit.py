@@ -28,10 +28,11 @@ class AuditEvent(BaseModel):
     model: str | None = None
     arguments: dict[str, Any] = Field(default_factory=dict)
     validation_result: bool = True
-    confirmation_result: str = "not_required"  # "not_required", "approved", "rejected", "blocked"
+    confirmation_result: str = "not_required"  # "not_required", "approved", "auto_approved_direct_command", "rejected", "blocked"
     execution_status: str = "success"          # "success", "failed", "blocked", "aborted"
     latency_ms: float = 0.0
     error_category: str | None = None
+    source: str = "agent"                      # "user_direct", "semantic", "agent", "scheduler", "mcp"
 
     def to_json_line(self) -> str:
         """Serialize audit record as a single sanitized JSON string."""

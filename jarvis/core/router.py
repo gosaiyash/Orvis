@@ -13,6 +13,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from jarvis.core.executor import ToolExecutor
+from jarvis.core.gate import SafetyGate
 from jarvis.core.logger import get_logger
 from jarvis.core.registry import ToolRegistry, default_registry
 
@@ -36,8 +38,19 @@ class RouteDecision(BaseModel):
 class RuleRouter:
     """Matches user input against deterministic rules and registered triggers."""
 
-    def __init__(self, registry: ToolRegistry | None = None) -> None:
+    def __init__(
+        self,
+        registry: ToolRegistry | None = None,
+        executor: ToolExecutor | None = None,
+        gate: SafetyGate | None = None,
+    ) -> None:
+        """Args:
+            registry: Tool registry to match against. Defaults to the global registry.
+            executor: Gated executor that runs matched tools. Built from ``gate`` when omitted.
+            gate: Safety gate for the default executor (a console-confirming SafetyGate when omitted).
+        """
         self.registry = registry or default_registry
+        self.executor = executor or ToolExecutor(registry=self.registry, gate=gate)
 
     def _normalize_text(self, text: str) -> str:
         """Strip excess whitespace and lowercase text for standard comparison."""
@@ -307,36 +320,25 @@ class RuleRouter:
                 llm_used=False,
             )
 
-        try:
-            result = self.registry.execute(tool_name, args)
-            latency = (time.perf_counter() - start_time) * 1000.0
+        tool_res = self.executor.execute(tool_name, args, source="user_direct")
+        latency = (time.perf_counter() - start_time) * 1000.0
 
+        if tool_res.success:
             logger.info(
                 f"[ROUTER] Layer=rule_router Tool={tool_name} "
-                f"Latency={latency:.2f}ms LLM=False Result={result}"
+                f"Latency={latency:.2f}ms LLM=False Result={tool_res.result}"
             )
+        else:
+            logger.error(f"[ROUTER] Tool '{tool_name}' did not run successfully: {tool_res.error}")
 
-            return RouteDecision(
-                matched=True,
-                layer="rule_router",
-                tool_name=tool_name,
-                arguments=args,
-                confidence=1.0,
-                latency_ms=round(latency, 2),
-                llm_used=False,
-                result=result,
-            )
-
-        except Exception as exc:
-            latency = (time.perf_counter() - start_time) * 1000.0
-            logger.error(f"[ROUTER] Tool '{tool_name}' failed during execution: {exc}")
-            return RouteDecision(
-                matched=True,
-                layer="rule_router",
-                tool_name=tool_name,
-                arguments=args,
-                confidence=1.0,
-                latency_ms=round(latency, 2),
-                llm_used=False,
-                error=str(exc),
-            )
+        return RouteDecision(
+            matched=True,
+            layer="rule_router",
+            tool_name=tool_name,
+            arguments=args,
+            confidence=1.0,
+            latency_ms=round(latency, 2),
+            llm_used=False,
+            result=tool_res.result if tool_res.success else None,
+            error=None if tool_res.success else tool_res.error,
+        )

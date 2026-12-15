@@ -6,22 +6,19 @@ safety gate evaluation, tool execution with bounded timeouts, and neutral histor
 
 from __future__ import annotations
 
-import asyncio
 import time
-from typing import Any
 
 from pydantic import BaseModel, Field
 
+from jarvis.core.executor import ToolExecutor
 from jarvis.core.gate import SafetyGate
 from jarvis.core.logger import get_logger
 from jarvis.core.registry import ToolRegistry, default_registry
-from jarvis.core.schemas import ToolValidationError
 from jarvis.llm.failover import FailoverLLM
 from jarvis.llm.messages import (
     GenerationSettings,
     LLMMessage,
     Role,
-    ToolResult,
 )
 
 logger = get_logger("jarvis.agent")
@@ -57,6 +54,7 @@ class AgentLoop:
         max_steps: int = 6,
         per_tool_timeout_seconds: float = 10.0,
         total_timeout_seconds: float = 60.0,
+        executor: ToolExecutor | None = None,
     ) -> None:
         self.llm = llm
         self.registry = registry or default_registry
@@ -64,6 +62,12 @@ class AgentLoop:
         self.max_steps = max_steps
         self.per_tool_timeout_seconds = per_tool_timeout_seconds
         self.total_timeout_seconds = total_timeout_seconds
+        # All tool runs (validation, gate, timeout, audit) go through the shared executor.
+        self.executor = executor or ToolExecutor(
+            registry=self.registry,
+            gate=self.gate,
+            per_tool_timeout_seconds=per_tool_timeout_seconds,
+        )
 
     async def run(
         self,
@@ -134,98 +138,16 @@ class AgentLoop:
                 tools_used.append(tc.name)
                 logger.info(f"[AGENT Step {step+1}] Requested tool call '{tc.name}' (id={tc.id}).")
 
-                tool_def = self.registry.get(tc.name)
-                if not tool_def:
-                    err_msg = f"Unknown tool '{tc.name}'. Tool is not registered."
-                    logger.warning(f"[AGENT] {err_msg}")
-                    tool_res = ToolResult(call_id=tc.id, name=tc.name, error=err_msg, success=False)
-                    messages.append(LLMMessage.tool_result(tool_res))
-                    continue
-
-                # 1. Local Schema & Argument Validation
-                try:
-                    validated_args = self.registry.validate_arguments(tc.name, tc.arguments)
-                except ToolValidationError as exc:
-                    err_msg = f"Argument validation failed for '{tc.name}': {exc}"
-                    logger.warning(f"[AGENT] {err_msg}")
-                    tool_res = ToolResult(call_id=tc.id, name=tc.name, error=err_msg, success=False)
-                    messages.append(LLMMessage.tool_result(tool_res))
-                    continue
-
-                # 2. Safety Gate Evaluation & Confirmation
-                approved, reason = self.gate.evaluate_and_confirm(
-                    tool_def,
-                    validated_args,
+                # Validation, Safety Gate, bounded timeout and audit all happen in the executor.
+                tool_res = await self.executor.aexecute(
+                    tc.name,
+                    tc.arguments,
+                    source="agent",
                     interaction_id=session_id,
+                    call_id=tc.id,
                 )
-                if not approved:
-                    logger.warning(f"[AGENT] Safety Gate Refused '{tc.name}': {reason}")
-                    tool_res = ToolResult(call_id=tc.id, name=tc.name, error=f"Safety Gate: {reason}", success=False)
-                    messages.append(LLMMessage.tool_result(tool_res))
-                    continue
-
-                # 3. Tool Execution with Bounded Timeout
-                tool_start = time.perf_counter()
-                try:
-                    # Run sync tool in thread executor with bounded timeout
-                    result = await asyncio.wait_for(
-                        asyncio.to_thread(self.registry.execute, tc.name, validated_args),
-                        timeout=self.per_tool_timeout_seconds,
-                    )
-                    tool_duration = (time.perf_counter() - tool_start) * 1000.0
-                    tool_res = ToolResult(call_id=tc.id, name=tc.name, result=result, success=True)
-
-                    from jarvis.core.audit import AuditEvent, default_audit_logger
-                    default_audit_logger.log_event(
-                        AuditEvent(
-                            interaction_id=session_id,
-                            tool_name=tc.name,
-                            risk_level=tool_def.risk,
-                            arguments=validated_args,
-                            validation_result=True,
-                            confirmation_result="approved" if tool_def.risk == "sensitive" else "not_required",
-                            execution_status="success",
-                            latency_ms=round(tool_duration, 2),
-                        )
-                    )
-                except asyncio.TimeoutError:
-                    tool_duration = (time.perf_counter() - tool_start) * 1000.0
-                    err_msg = f"Tool '{tc.name}' timed out after {self.per_tool_timeout_seconds}s."
-                    logger.error(f"[AGENT] {err_msg}")
-                    tool_res = ToolResult(call_id=tc.id, name=tc.name, error=err_msg, success=False)
-                    from jarvis.core.audit import AuditEvent, default_audit_logger
-                    default_audit_logger.log_event(
-                        AuditEvent(
-                            interaction_id=session_id,
-                            tool_name=tc.name,
-                            risk_level=tool_def.risk,
-                            arguments=validated_args,
-                            validation_result=True,
-                            confirmation_result="approved" if tool_def.risk == "sensitive" else "not_required",
-                            execution_status="failed",
-                            latency_ms=round(tool_duration, 2),
-                            error_category="TimeoutError",
-                        )
-                    )
-                except Exception as exc:
-                    tool_duration = (time.perf_counter() - tool_start) * 1000.0
-                    err_msg = f"Tool '{tc.name}' execution failed: {exc}"
-                    logger.error(f"[AGENT] {err_msg}")
-                    tool_res = ToolResult(call_id=tc.id, name=tc.name, error=err_msg, success=False)
-                    from jarvis.core.audit import AuditEvent, default_audit_logger
-                    default_audit_logger.log_event(
-                        AuditEvent(
-                            interaction_id=session_id,
-                            tool_name=tc.name,
-                            risk_level=tool_def.risk,
-                            arguments=validated_args,
-                            validation_result=True,
-                            confirmation_result="approved" if tool_def.risk == "sensitive" else "not_required",
-                            execution_status="failed",
-                            latency_ms=round(tool_duration, 2),
-                            error_category=type(exc).__name__,
-                        )
-                    )
+                if not tool_res.success:
+                    logger.warning(f"[AGENT] Tool '{tc.name}' did not run successfully: {tool_res.error}")
 
                 # Append tool observation to conversation
                 messages.append(LLMMessage.tool_result(tool_res))

@@ -160,8 +160,16 @@ def cmd_ask(args: argparse.Namespace) -> int:
     from jarvis.core.agent import AgentLoop
     from jarvis.llm.failover import FailoverLLM
 
+    from jarvis.core.gate import ConsoleConfirmationHandler, SafetyGate
+
     load_all_skills()
-    router = RuleRouter()
+    cfg = load_config(args.config)
+    router = RuleRouter(
+        gate=SafetyGate(
+            confirmation_handler=ConsoleConfirmationHandler(),
+            direct_command_auto_approve=cfg.security.direct_command_auto_approve,
+        )
+    )
     query = args.query.strip()
     decision = router.route_and_execute(query)
 
@@ -180,7 +188,6 @@ def cmd_ask(args: argparse.Namespace) -> int:
         return 0
     else:
         # Fallback to LLM Agent Loop
-        cfg = load_config(args.config)
         failover_llm = FailoverLLM(cfg)
         agent = AgentLoop(llm=failover_llm)
         try:
@@ -208,9 +215,16 @@ def cmd_cli(args: argparse.Namespace) -> int:
     from jarvis.core.agent import AgentLoop
     from jarvis.llm.failover import FailoverLLM
 
+    from jarvis.core.gate import ConsoleConfirmationHandler, SafetyGate
+
     load_all_skills()
-    router = RuleRouter()
     cfg = load_config(args.config)
+    router = RuleRouter(
+        gate=SafetyGate(
+            confirmation_handler=ConsoleConfirmationHandler(),
+            direct_command_auto_approve=cfg.security.direct_command_auto_approve,
+        )
+    )
     failover_llm = FailoverLLM(cfg)
     agent = AgentLoop(llm=failover_llm)
 
@@ -263,10 +277,19 @@ def cmd_cli(args: argparse.Namespace) -> int:
 def cmd_ui(args: argparse.Namespace) -> int:
     """Launch the PySide6 Desktop GUI."""
     load_all_skills()
+    from jarvis.core.gate import SafetyGate
     from jarvis.core.router import RuleRouter
     from jarvis.io.ui import launch_ui
 
-    router = RuleRouter()
+    cfg = load_config(args.config)
+    # No GUI confirmation dialog yet, so sensitive tools are blocked (except the
+    # configured direct-command auto-approve list) instead of prompting on a console.
+    router = RuleRouter(
+        gate=SafetyGate(
+            safe_only_mode=True,
+            direct_command_auto_approve=cfg.security.direct_command_auto_approve,
+        )
+    )
 
     def handle_query(q: str) -> str:
         d = router.route_and_execute(q)
