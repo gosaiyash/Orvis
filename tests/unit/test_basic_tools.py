@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from jarvis.skills.basics.calc_tool import calculator
 from jarvis.skills.basics.time_tools import get_date, get_time
 from jarvis.skills.basics.timer_tool import set_timer
@@ -110,3 +112,21 @@ def test_open_app_unallowlisted_rejected() -> None:
         res = open_app("malicious_cmd")
         assert "is not in the allowlist" in res
         mock_popen.assert_not_called()
+
+
+@pytest.mark.parametrize("value", ["", "auto", "Local", "system"])
+def test_time_tools_treat_auto_and_local_as_local_time(value: str) -> None:
+    """Small models pass 'auto' or 'local' when they mean the user's own time zone."""
+    assert get_time(timezone=value).startswith("The current time is")
+    assert get_date(timezone=value).startswith("Today is")
+
+
+@pytest.mark.parametrize(("value", "label"), [("+05:30", "UTC+05:30"), ("UTC-4", "UTC-04:00"), ("GMT+1", "UTC+01:00")])
+def test_time_tools_accept_utc_offsets(value: str, label: str) -> None:
+    assert f"({label})" in get_time(timezone=value)
+    assert get_date(timezone=value).startswith("Today is")
+
+
+@pytest.mark.parametrize("value", ["+25:00", "Mars/Olympus"])
+def test_time_tools_still_reject_unknown_zones(value: str) -> None:
+    assert get_time(timezone=value).startswith("Error: Unknown timezone")

@@ -78,6 +78,8 @@ class LLMConfig(BaseModel):
             raise ValueError(
                 f"local_fallback provider '{self.local_fallback}' is not defined under llm.providers"
             )
+        if not any(p.enabled for p in self.providers.values()):
+            raise ValueError("At least one provider under llm.providers must have enabled: true")
         return self
 
 

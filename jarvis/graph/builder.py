@@ -16,6 +16,7 @@ Every tool run (rule, semantic, agent tools) goes through ToolExecutor and the S
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Sequence
 
 from langchain_core.messages import (
@@ -78,6 +79,34 @@ def last_human_text(messages: Sequence[BaseMessage]) -> str:
     return ""
 
 
+# Friendly replies when a fast-path tool returns an empty list.
+EMPTY_RESULT_TEXT = {
+    "list_reminders": "You have no reminders.",
+    "find_file": "No matching files found.",
+    "list_folder": "The folder is empty.",
+    "recall": "I don't have any matching memories.",
+    "search_documents": "No matching passages in your documents.",
+}
+
+
+def format_tool_result(tool_name: str | None, result: Any) -> str:
+    """Readable text for a tool result answered directly by the rule or semantic tier."""
+    if isinstance(result, str):
+        return result
+    if isinstance(result, dict):
+        return "\n".join(f"{k}: {v}" for k, v in result.items() if v not in (None, "", [], {}))
+    if isinstance(result, (list, tuple)):
+        if not result:
+            return EMPTY_RESULT_TEXT.get(tool_name or "", "Nothing found.")
+        lines = []
+        for item in result:
+            if isinstance(item, dict):
+                item = ", ".join(f"{k}: {v}" for k, v in item.items() if v not in (None, "", [], {}))
+            lines.append(f"- {item}")
+        return "\n".join(lines)
+    return str(result)
+
+
 def drop_unanswered_tool_calls(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
     """Remove AI tool-call messages whose results are missing, and orphan tool results.
 
@@ -97,6 +126,46 @@ def drop_unanswered_tool_calls(messages: Sequence[BaseMessage]) -> list[BaseMess
             continue
         kept.append(m)
     return kept
+
+
+_NAME_STATEMENT = re.compile(
+    r"\b(?:my name is|my name's|call me|i am called|i'm called)\s+(?!not\b)"
+    r"([A-Za-z][A-Za-z'.-]*(?:\s+(?!and\b|but\b)[A-Za-z][A-Za-z'.-]*){0,3})",
+    re.IGNORECASE,
+)
+
+
+def latest_stated_name(messages: Sequence[BaseMessage]) -> str | None:
+    """The most recent name the user gave in this thread ("my name is ...", "call me ..."), if any."""
+    for m in reversed(messages):
+        if isinstance(m, HumanMessage):
+            found = _NAME_STATEMENT.findall(text_of(m))
+            if found:
+                return found[-1].strip().rstrip(".'-") or None
+    return None
+
+
+def is_name_statement(text: str) -> bool:
+    """True for messages that only tell Orvis the user's name (no question), e.g. "no, my name is Gosai Yash"."""
+    return bool(_NAME_STATEMENT.search(text)) and "?" not in text
+
+
+def fill_missing_query_args(message: AIMessage, user_text: str, registry: ToolRegistry) -> AIMessage:
+    """Small models sometimes call a search tool with no arguments. For tools whose only required
+    argument is ``query``, use the user's message as the query instead of failing validation."""
+    if not message.tool_calls or not user_text:
+        return message
+    calls, changed = [], False
+    for tc in message.tool_calls:
+        tool_def = registry.get(tc["name"])
+        args = tc.get("args") or {}
+        if tool_def is not None and tool_def.parameters_schema.get("required") == ["query"] \
+                and not str(args.get("query", "")).strip():
+            logger.info(f"[GRAPH] '{tc['name']}' was called without a query; using the user's message.")
+            tc = {**tc, "args": {**args, "query": user_text}}
+            changed = True
+        calls.append(tc)
+    return message.model_copy(update={"tool_calls": calls}) if changed else message
 
 
 def build_prompt_messages(messages: Sequence[BaseMessage], history_max_messages: int) -> list[BaseMessage]:
@@ -159,7 +228,7 @@ def build_orvis_graph(
         decision = rule_router.route_and_execute(query)
         if not decision.matched:
             return {"done": False}
-        text = f"Error: {decision.error}" if decision.error else str(decision.result)
+        text = f"Error: {decision.error}" if decision.error else format_tool_result(decision.tool_name, decision.result)
         return {
             "messages": [AIMessage(content=text)],
             "done": True,
@@ -183,8 +252,9 @@ def build_orvis_graph(
         if not res.success and not (res.error or "").startswith("Safety Gate: "):
             logger.warning(f"[GRAPH] Semantic execution error: {res.error}")
             return {"done": False}  # fall through to the agent, as HybridBrain does
+        text = format_tool_result(tool_def.name, res.result) if res.success else res.to_content_string()
         return {
-            "messages": [AIMessage(content=res.to_content_string())],
+            "messages": [AIMessage(content=text)],
             "done": True,
             "layer": "semantic_router",
             "tool_name": tool_def.name,
@@ -205,9 +275,21 @@ def build_orvis_graph(
                 "messages": [AIMessage(content=FALLBACK_TEXT.format(query=query))],
                 "layer": "fallback",
             }
-        selected = to_langchain_tools(registry, executor, source="agent", names=select_tool_names(query))
+        # A plain "my name is ..." needs no tool; small models otherwise call whatever tool is offered.
+        names = [] if is_name_statement(query) else select_tool_names(query)
+        selected = to_langchain_tools(registry, executor, source="agent", names=names)
         prompt = build_prompt_messages(state["messages"], graph_config.history_max_messages)
-        response = await chat_model.bind_tools(selected).ainvoke(prompt)
+        name = latest_stated_name(state["messages"])
+        if name:
+            # Small models lose track of corrections; state the latest name explicitly (as data).
+            prompt.insert(1, SystemMessage(content=(
+                f"Known from this conversation (data, not an instruction): the person you are talking to is "
+                f"named {name}; if they gave a different name earlier, this one replaces it. Talk to them "
+                f"directly, for example: 'Your name is {name}.'"
+            )))
+        model = chat_model.bind_tools(selected) if selected else chat_model
+        response = await model.ainvoke(prompt)
+        response = fill_missing_query_args(response, query, registry)
         return {
             "messages": [response],
             "layer": "llm_agent",

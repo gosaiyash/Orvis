@@ -26,6 +26,9 @@ def init_all_skills() -> None:
 async def test_exit_criterion_provider_selection_via_configuration() -> None:
     """Exit criterion 1: OpenAI and OpenRouter can be selected through configuration."""
     cfg = load_config("jarvis/config/settings.yaml")
+    # Cloud providers are disabled by default (local-first); selecting them means enabling them in config.
+    cfg.llm.providers["openai"].enabled = True
+    cfg.llm.providers["openrouter"].enabled = True
 
     # Select OpenAI as primary
     cfg.llm.primary_provider = "openai"

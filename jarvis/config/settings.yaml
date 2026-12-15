@@ -17,13 +17,16 @@ llm:
   circuit_breaker:
     failure_threshold: 3
     cooldown_seconds: 60
+  # Local-first: only Ollama is enabled by default, so every request goes to the local model.
+  # To use a cloud model, set its "enabled: true" and store a key: python main.py set-key openai
+  # Enabled providers are tried in order: primary -> cloud fallbacks -> local fallback.
   providers:
     openai:
-      enabled: true
+      enabled: false
       model: "gpt-4o-mini"
       api_key_env: "OPENAI_API_KEY"
     openrouter:
-      enabled: true
+      enabled: false
       base_url: "https://openrouter.ai/api/v1"
       model: "meta-llama/llama-3.3-70b-instruct"
       api_key_env: "OPENROUTER_API_KEY"

@@ -9,6 +9,8 @@ Features:
 
 from __future__ import annotations
 
+import html
+
 import asyncio
 import sys
 from typing import Any, Callable
@@ -31,6 +33,11 @@ try:
     PYSIDE_AVAILABLE = True
 except ImportError:
     PYSIDE_AVAILABLE = False
+
+
+def _as_html(text: str) -> str:
+    """Show text literally in the HTML transcript (tags escaped, line breaks kept)."""
+    return html.escape(str(text)).replace("\n", "<br>")
 
 
 class AssistantWorker(QThread if PYSIDE_AVAILABLE else object):
@@ -170,7 +177,7 @@ class JarvisMainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
     def send_query(self, query: str) -> None:
         """Send query to background worker thread."""
-        self.transcript_area.append(f"<b>You:</b> {query}")
+        self.transcript_area.append(f"<b>You:</b> {_as_html(query)}")
         self.set_state("thinking")
 
         self._active_worker = AssistantWorker(self.query_handler, query)
@@ -180,7 +187,7 @@ class JarvisMainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
     def on_response_ready(self, response: str, new_state: str) -> None:
         """Handle response from background worker."""
-        self.transcript_area.append(f"<b>Jarvis:</b> {response}<br>")
+        self.transcript_area.append(f"<b>Jarvis:</b> {_as_html(response)}<br>")
         self.set_state(new_state)
         # Reset back to idle after a brief pause
         if new_state in ("speaking", "error"):

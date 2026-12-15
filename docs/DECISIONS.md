@@ -83,3 +83,16 @@ This file records significant design and technology choices, along with benchmar
   - *Rejected:* sending `VK_VOLUME_UP` / `VK_VOLUME_DOWN` key presses with `ctypes`. No dependency, but it only moves in 2% steps, shows the volume overlay 50+ times, and can't read the level back.
   - COM is initialised per call, because tools run in executor worker threads. The volume tests patch `_set_windows_master_volume`, so the suite never touches the real audio device.
 - **HTTP 404 from OpenAI-style providers is `ModelNotFoundError`.** `OpenAIProvider` (`openai.NotFoundError`), `OpenAICompatibleProvider` and `OpenRouterProvider` used to raise `TransientError` for an unknown model, so `FailoverLLM` retried the same provider with backoff before failing over. They now raise `ModelNotFoundError`, as `LocalProvider` already did, and `FailoverLLM` moves to the next provider at once. `FailoverLLM` itself is unchanged.
+
+## Local-first default and conversation fixes (15 Dec 2026)
+
+Found in a real UI session: "My name is Yash" was answered with "I couldn't find any documents...", a name correction was lost, and fast-path answers showed raw `[]` and Python lists.
+
+- **Local-first default:** `openai` and `openrouter` are `enabled: false` in `settings.yaml`, so only Ollama is created and no request is wasted on providers with no key. The config now requires at least one enabled provider. Re-enabling a cloud model is one `enabled: true` plus `set-key`.
+- **Why the prompt alone wasn't enough:** with `qwen2.5:3b`, the prompt rule (`TOOL_USE_RULE`: call tools only when needed; search documents only when asked about notes/files; use the user's latest correction) fixed the document search but not the rest. I replayed the conversation three times per change. These fixes are deterministic:
+  - **Plain name statements get no tools.** For a message like "My name is ..." with no question in it, the agent binds no tools. Otherwise the model calls whatever tool is offered (it opened with `get_time` or `search_documents`).
+  - **The latest stated name is given to the model as a fact.** `latest_stated_name()` takes the most recent "my name is / call me ..." from the thread's own history (letters only, up to four words, never "my name is not ..."). It goes to the model as a system note marked as data, so a correction always wins.
+  - *Rejected:* dropping `get_time` from `always_tools`. The model then grabbed `search_documents` instead, and invented a time for "is it already evening?" because top-k didn't offer `get_time`.
+- **Empty search arguments are filled in.** The model sometimes called `search_documents` with no arguments and gave up when validation failed. For tools whose only required argument is `query`, the agent node now uses the user's message as the query. Validation and the gate still run.
+- **`get_time` / `get_date` accept `auto`, `local` and UTC offsets** (`+05:30`, `UTC-4`), which small models send. Unknown zone names are still an error.
+- **Readable fast-path answers:** rule and semantic results are formatted as text (bulleted lists, `key: value`, friendly empty messages such as "You have no reminders."). The desktop UI escapes HTML and keeps line breaks, so tool text such as `<document ...>` is shown literally.

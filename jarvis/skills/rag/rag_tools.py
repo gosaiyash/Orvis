@@ -43,7 +43,9 @@ def set_rag_service(service: Any) -> None:
 @tool(
     description=(
         "Search the user's own indexed notes and workspace files and return the most relevant passages "
-        "with their source file names. Use it for questions about the user's documents or notes."
+        "with their source file names. Use it only when the user asks about their notes, documents or "
+        "files (for example 'from my notes...' or 'what does my plan say'); not for small talk or for "
+        "facts the user just told you."
     ),
     risk="safe",
 )

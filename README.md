@@ -16,7 +16,7 @@ LangGraph StateGraph (jarvis/graph), SQLite checkpoints per thread
   semantic_node --matched--> END          TF-IDF match, no-argument tools only (source=semantic)
      | no match
   agent_node <-------------+              JarvisChatModel (LangChain) over FailoverLLM:
-     | tool calls          |              OpenAI -> OpenRouter -> local Ollama (qwen2.5:3b)
+     | tool calls          |              local Ollama qwen2.5:3b by default (OpenAI / OpenRouter optional)
   tools_node --------------+              sees top-k relevant tools + always_tools
      | no tool calls                      (ToolNode, source=agent)
     END
@@ -100,7 +100,7 @@ winget install Ollama.Ollama
 ollama pull qwen2.5:3b
 ollama pull bge-m3
 ```
-Cloud providers are optional: `python main.py set-key openai` / `python main.py set-key openrouter`.
+**Local-first by default.** Only Ollama is enabled, so everything runs on your PC with no API keys. To add a cloud model, set `enabled: true` for `openai` (or `openrouter`) under `llm.providers` in `jarvis/config/settings.yaml`, then store its key with `python main.py set-key openai`. Enabled providers are tried in order, and the local model stays the fallback.
 
 ### 2. Interactive CLI (remembers the conversation)
 ```powershell
@@ -166,6 +166,7 @@ python main.py set-key openai
 | Section | What it controls |
 |---|---|
 | `security.direct_command_auto_approve` | Sensitive tools a direct command may run without a prompt (default `["open_app"]`) |
+| `llm.providers.<name>.enabled` | Which LLM providers are used. Default: `ollama` only (`openai` and `openrouter` are `false`). At least one must be enabled. |
 | `graph` | `max_steps` (6), `total_timeout_seconds` (60), `max_tools` (8, top-k shown to the LLM), `always_tools` (`get_time`, `search_documents`), `history_max_messages` (16), `checkpoint_path` |
 | `rag` | `enabled`, `db_path`, `sources` (must be inside `security.allowed_fs_roots`; defaults to them), `extensions`, `max_file_mb`, `chunk_size` / `chunk_overlap` (800 / 100), `embedder` (`ollama` + `bge-m3`, `sentence_transformers` or `hash`), `top_k` / `candidate_k` / `rrf_k` (4 / 20 / 60) |
 | `mcp.server` | `exposed_tools`, `allow_sensitive`, `host` (loopback only), `port` (8765) |
