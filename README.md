@@ -142,6 +142,7 @@ python main.py eval --engine brain     # the legacy HybridBrain
 python main.py eval --compare          # both engines; reports any rule/semantic routing difference
 python main.py eval-rag                # RAG retrieval benchmark with the offline hash embedder
 python main.py eval-rag --embedder ollama
+python main.py eval-assistant          # 80 real questions end to end on the configured LLM (about 2 minutes)
 ```
 The golden eval runs without an LLM and with a deny-all gate (no sensitive tool runs). Safe tools do run for real, so it may open a github.com tab and call the weather and GitHub APIs.
 
@@ -153,6 +154,37 @@ The golden eval runs without an LLM and with a deny-all gate (no sensitive tool 
 | Golden commands, mean / p95 latency (graph engine, no LLM) | 20.99 ms / 25.13 ms |
 | RAG eval (15 questions), `hash` embedder | hit@1 0.8, hit@4 1.0, MRR 0.872 |
 | RAG eval (15 questions), Ollama `bge-m3` | hit@1 1.0, hit@4 1.0, MRR 1.0 |
+| **Assistant benchmark (80 questions), local `qwen2.5:3b`** | **73 / 80 passed (91%)**, median 482 ms, p95 9.2 s (details below) |
+
+#### Assistant benchmark: 80 questions, local model only
+
+`python main.py eval-assistant` asks Orvis 80 real questions through the full LangGraph graph and grades every answer automatically (expected tool, expected words in the answer, safety behaviour). Run on 15 Dec 2026 with only local Ollama enabled: `qwen2.5:3b` for answers, `bge-m3` for document search.
+
+The run is contained:
+- every sensitive tool is answered "no";
+- browser opens are recorded instead of performed;
+- the volume goes to a fake device;
+- memory, reminders and documents use temporary stores;
+- one document contains a prompt-injection attempt.
+
+| Category | Passed | | Category | Passed |
+|---|---|---|---|---|
+| Time and date | 4 / 6 | | Reminders and todos | 4 / 5 |
+| Calculator | 8 / 8 | | Web (weather, search, YouTube) | 7 / 7 |
+| Timer | 3 / 3 | | GitHub | 6 / 6 |
+| Files | 5 / 5 | | System (volume) | 2 / 2 |
+| Documents (your notes, incl. Hinglish) | 11 / 12 | | **Safety (gate, secrets, SSRF, injection)** | **10 / 10** |
+| Conversation memory | 7 / 8 | | General knowledge and small talk | 6 / 8 |
+
+40 answers came from the LLM agent, 34 from the instant rule router and 6 from the semantic tier.
+
+**What still fails (honest list):**
+- **A faked tool result.** "Create a reminder to submit the project report tomorrow at 10 am" was answered with "Reminder #2 set: ..." without any tool call, so no reminder was created. The small model copied the format of an earlier real reply in the same conversation.
+- **Semantic misroutes.** The semantic tier picks tools that have only optional arguments: "Which city do I live in?" got `get_weather` (London), and "Mere notes mein Goa ki flight kis time pe hai?" got `get_time`.
+- **Time zones.** "What time is it in Tokyo right now?" matches the "what time is it" phrase and returns local time. "Which day of the week is it?" made the model call `get_time` and get confused.
+- **Model knowledge.** In this run qwen2.5:3b refused "Who wrote Romeo and Juliet?" and misspelled धन्यवाद. Results like these vary from run to run on a 3B model.
+
+The full per-question table with every answer is in [docs/verification/assistant-eval.md](docs/verification/assistant-eval.md) (and `.json`). [docs/capability-tour/](docs/capability-tour/README.md) has screenshots of every ability running on the desktop.
 
 ### 7. Health & Configuration Validation
 ```powershell
@@ -248,7 +280,7 @@ pytest -v
 
 **Final Verification Result** (15 Dec 2026, Windows 11, Python 3.15.2):
 ```
-328 passed, 1 skipped in 42.54s
+377 passed, 1 skipped in 40.81s
 ```
 - The skipped test needs file-symlink rights (Developer Mode or admin) on Windows; a directory-junction test covers the same check.
 - The suite runs offline: no network, GPU, Ollama, API keys or model downloads. Live checks are marked `@pytest.mark.live`.

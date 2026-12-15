@@ -419,6 +419,23 @@ def cmd_eval_rag(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval_assistant(args: argparse.Namespace) -> int:
+    """Ask the 80-question assistant benchmark end to end and write a graded report."""
+    import asyncio
+    from evals.assistant_eval import render_markdown, run_assistant_eval, save_results
+
+    try:
+        res = asyncio.run(run_assistant_eval(args.config))
+    except Exception as exc:
+        print(f"[ERROR] Assistant evaluation failed: {exc}")
+        return 1
+    out = Path(args.out)
+    save_results(res, out)
+    print("\n" + render_markdown(res).split("## Failed questions")[0])
+    print(f"Report: {out} (+ {out.with_suffix('.json').name})")
+    return 0
+
+
 REPO_ROOT = Path(__file__).resolve().parent
 
 
@@ -522,6 +539,11 @@ def build_parser() -> argparse.ArgumentParser:
     eval_rag_parser.add_argument("--embedder", choices=["hash", "ollama"], default="hash",
                                  help="Embedder to evaluate (hash needs no downloads)")
     eval_rag_parser.set_defaults(func=cmd_eval_rag)
+
+    eval_assistant_parser = subparsers.add_parser("eval-assistant", help="Run the 80-question assistant benchmark")
+    eval_assistant_parser.add_argument("--out", default="docs/verification/assistant-eval.md",
+                                       help="Markdown report path (a .json with full answers is written next to it)")
+    eval_assistant_parser.set_defaults(func=cmd_eval_assistant)
 
     # MCP server
     mcp_parser = subparsers.add_parser("mcp-server", help="Run Orvis as an MCP server")

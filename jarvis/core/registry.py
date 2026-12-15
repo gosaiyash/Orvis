@@ -92,7 +92,10 @@ class ToolRegistry:
         # 3. Validate types and populate defaults
         validated: dict[str, Any] = {}
         for prop_name, prop_schema in properties.items():
-            if prop_name in kwargs:
+            if prop_name in kwargs and kwargs[prop_name] is None and "default" in prop_schema:
+                # LLMs often send null for optional arguments: treat it as "not given" and use the default.
+                validated[prop_name] = prop_schema["default"]
+            elif prop_name in kwargs:
                 val = kwargs[prop_name]
                 expected_type = prop_schema.get("type")
 

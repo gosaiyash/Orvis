@@ -140,3 +140,15 @@ def test_tool_execution() -> None:
 
     result = test_reg.execute("multiply", {"x": 5})
     assert result == 50
+
+
+def test_argument_validation_null_optional_uses_default() -> None:
+    """LLMs send null for optional arguments; that must mean "use the default", not None."""
+    reg = ToolRegistry()
+
+    @tool(description="Read a file", risk="safe", registry=reg)
+    def read(file_path: str, max_bytes: int = 1000) -> str:
+        return f"{file_path}:{max_bytes}"
+
+    assert reg.validate_arguments("read", {"file_path": "a.txt", "max_bytes": None}) == {"file_path": "a.txt", "max_bytes": 1000}
+    assert reg.execute("read", {"file_path": "a.txt", "max_bytes": None}) == "a.txt:1000"
