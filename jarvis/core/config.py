@@ -110,6 +110,17 @@ class SecurityConfig(BaseModel):
     direct_command_auto_approve: list[str] = Field(default_factory=lambda: ["open_app"])
 
 
+class GraphConfig(BaseModel):
+    """LangGraph orchestration settings (jarvis/graph)."""
+
+    max_steps: int = Field(default=6, ge=1, le=50)
+    total_timeout_seconds: float = Field(default=60, gt=0, le=3600)
+    max_tools: int = Field(default=8, ge=1, le=64)
+    always_tools: list[str] = Field(default_factory=lambda: ["get_time"])
+    history_max_messages: int = Field(default=16, ge=1, le=500)
+    checkpoint_path: str = Field(default="./workspace/checkpoints.db", min_length=1)
+
+
 class JarvisConfig(BaseModel):
     """Top-level configuration schema for Jarvis."""
 
@@ -117,6 +128,7 @@ class JarvisConfig(BaseModel):
     llm: LLMConfig
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
+    graph: GraphConfig = Field(default_factory=GraphConfig)
 
 
 # Common patterns for hardcoded secrets that must NOT be present in YAML

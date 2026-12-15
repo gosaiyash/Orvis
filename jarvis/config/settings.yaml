@@ -52,3 +52,12 @@ security:
   # (rule-router commands such as "open chrome"). Everything else still asks.
   direct_command_auto_approve:
     - "open_app"
+
+graph:
+  max_steps: 6                 # LLM agent steps per turn
+  total_timeout_seconds: 60
+  max_tools: 8                 # tools shown to the LLM per step (top-k by relevance)
+  always_tools:                # always shown to the LLM, if registered
+    - "get_time"
+  history_max_messages: 16     # conversation messages sent to the LLM
+  checkpoint_path: "./workspace/checkpoints.db"

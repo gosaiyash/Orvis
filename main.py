@@ -152,148 +152,131 @@ def cmd_health(args: argparse.Namespace) -> int:
     return 0 if (all_critical_passed and any_llm_ready) else 0  # CLI returns 0 for report generation
 
 
-def cmd_ask(args: argparse.Namespace) -> int:
-    """Execute a single query through the Rule Router with LLM Agent fallback."""
-    import asyncio
-    from jarvis.skills import load_all_skills
-    from jarvis.core.router import RuleRouter
-    from jarvis.core.agent import AgentLoop
-    from jarvis.llm.failover import FailoverLLM
-
+def _console_gate(cfg):
+    """Safety gate that asks on the console, with the configured direct-command auto-approve list."""
     from jarvis.core.gate import ConsoleConfirmationHandler, SafetyGate
+
+    return SafetyGate(
+        confirmation_handler=ConsoleConfirmationHandler(),
+        direct_command_auto_approve=cfg.security.direct_command_auto_approve,
+    )
+
+
+def _print_turn_footer(res) -> None:
+    llm_used = res.layer_used == "llm_agent"
+    print(
+        f"  (layer={res.layer_used} in {res.latency_ms:.1f}ms, LLM={llm_used}, "
+        f"steps={res.steps}, tools={res.tools_used})\n"
+    )
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    """Execute a single query through the Orvis graph (rule -> semantic -> LLM agent)."""
+    import asyncio
+    import uuid
+    from jarvis.graph.runner import open_runner
+    from jarvis.llm.failover import FailoverLLM
 
     load_all_skills()
     cfg = load_config(args.config)
-    router = RuleRouter(
-        gate=SafetyGate(
-            confirmation_handler=ConsoleConfirmationHandler(),
-            direct_command_auto_approve=cfg.security.direct_command_auto_approve,
-        )
-    )
     query = args.query.strip()
-    decision = router.route_and_execute(query)
+    thread_id = args.thread or f"ask-{uuid.uuid4()}"
 
-    if decision.matched:
-        print(f"\nQuery:     {query}")
-        print(f"Matched:   True")
-        print(f"Layer:     {decision.layer}")
-        print(f"LLM Used:  False")
-        print(f"Latency:   {decision.latency_ms:.2f}ms")
-        print(f"Tool:      {decision.tool_name}")
-        print(f"Arguments: {decision.arguments}")
-        if decision.error:
-            print(f"Error:     {decision.error}")
-            return 1
-        print(f"Result:    {decision.result}")
-        return 0
-    else:
-        # Fallback to LLM Agent Loop
-        failover_llm = FailoverLLM(cfg)
-        agent = AgentLoop(llm=failover_llm)
-        try:
-            result = asyncio.run(agent.run(query))
-            print(f"\nQuery:     {query}")
-            print(f"Matched:   False (Rule Router)")
-            print(f"Layer:     llm_agent")
-            print(f"LLM Used:  True")
-            print(f"Latency:   {result.total_latency_ms:.2f}ms")
-            print(f"Steps:     {result.steps_taken}")
-            print(f"Tools Used:{result.tools_used}")
-            print(f"Result:    {result.final_text}")
-            return 0
-        except Exception as exc:
-            print(f"\n[AGENT] Query could not be resolved by LLM Agent: {exc}")
-            return 1
+    async def run():
+        async with open_runner(cfg, gate=_console_gate(cfg), llm=FailoverLLM(cfg)) as runner:
+            return await runner.ask(query, thread_id)
+
+    try:
+        res = asyncio.run(run())
+    except Exception as exc:
+        print(f"\n[ERROR] Query could not be resolved: {exc}")
+        return 1
+
+    print(f"\nQuery:     {query}")
+    print(f"Layer:     {res.layer_used}")
+    print(f"LLM Used:  {res.layer_used == 'llm_agent'}")
+    print(f"Latency:   {res.latency_ms:.2f}ms")
+    print(f"Tool:      {res.tool_name}")
+    print(f"Steps:     {res.steps}")
+    print(f"Tools Used:{res.tools_used}")
+    print(f"Thread:    {thread_id}")
+    print(f"Result:    {res.final_text}")
+    return 0 if res.completed and not res.final_text.startswith("Error: ") else 1
 
 
 def cmd_cli(args: argparse.Namespace) -> int:
-    """Start an interactive typed-input CLI loop with Rule Routing and LLM Agent fallback."""
+    """Start an interactive typed-input CLI loop on the Orvis graph, with memory for the session."""
     import asyncio
-    from jarvis.skills import load_all_skills
-    from jarvis.core.router import RuleRouter
+    import uuid
     from jarvis.core.registry import default_registry
-    from jarvis.core.agent import AgentLoop
+    from jarvis.graph.runner import open_runner
     from jarvis.llm.failover import FailoverLLM
-
-    from jarvis.core.gate import ConsoleConfirmationHandler, SafetyGate
 
     load_all_skills()
     cfg = load_config(args.config)
-    router = RuleRouter(
-        gate=SafetyGate(
-            confirmation_handler=ConsoleConfirmationHandler(),
-            direct_command_auto_approve=cfg.security.direct_command_auto_approve,
-        )
-    )
-    failover_llm = FailoverLLM(cfg)
-    agent = AgentLoop(llm=failover_llm)
+    thread_id = f"cli-{uuid.uuid4()}"
 
     print("=" * 60)
-    print("  JARVIS INTERACTIVE CLI (PHASE 2: HYBRID AGENT)")
+    print("  JARVIS INTERACTIVE CLI (LANGGRAPH: RULE -> SEMANTIC -> AGENT)")
     print("=" * 60)
     print("Commands:")
     print("  Type any command (e.g. 'What time is it?', 'Calculate 25 * 14', or complex queries)")
     print("  'tools' - list registered tools")
-    print("  'exit' or 'quit' - exit the CLI\n")
+    print("  'exit' or 'quit' - exit the CLI")
+    print(f"  Session thread: {thread_id}\n")
 
-    while True:
-        try:
-            line = input("jarvis> ").strip()
-        except (KeyboardInterrupt, EOFError):
-            print("\nGoodbye.")
-            break
+    async def loop() -> None:
+        async with open_runner(cfg, gate=_console_gate(cfg), llm=FailoverLLM(cfg)) as runner:
+            while True:
+                try:
+                    line = input("jarvis> ").strip()
+                except (KeyboardInterrupt, EOFError):
+                    print("\nGoodbye.")
+                    return
 
-        if not line:
-            continue
-        if line.lower() in ("exit", "quit", "q"):
-            print("Goodbye.")
-            break
-        if line.lower() in ("tools", "list-tools"):
-            print("\nRegistered Tools (Phase 2):")
-            for t in default_registry.list_tools():
-                print(f"  - {t.name} [{t.risk}]: {t.description}")
-            print()
-            continue
+                if not line:
+                    continue
+                if line.lower() in ("exit", "quit", "q"):
+                    print("Goodbye.")
+                    return
+                if line.lower() in ("tools", "list-tools"):
+                    print("\nRegistered Tools:")
+                    for t in default_registry.list_tools():
+                        print(f"  - {t.name} [{t.risk}]: {t.description}")
+                    print()
+                    continue
 
-        decision = router.route_and_execute(line)
-        if decision.matched:
-            if decision.error:
-                print(f"[{decision.tool_name}] Error: {decision.error}")
-            else:
-                print(f"{decision.result}")
-            print(f"  (routed by {decision.layer} in {decision.latency_ms:.1f}ms, LLM=False)\n")
-        else:
-            print("  (unmatched by Rule Router; querying LLM agent...)")
-            try:
-                res = asyncio.run(agent.run(line))
-                print(f"{res.final_text}")
-                print(f"  (resolved by llm_agent across {res.steps_taken} step(s) in {res.total_latency_ms:.1f}ms, tools={res.tools_used})\n")
-            except Exception as exc:
-                print(f"[Agent Error] {exc}\n")
+                try:
+                    res = await runner.ask(line, thread_id)
+                except Exception as exc:
+                    print(f"[Agent Error] {exc}\n")
+                    continue
+                print(res.final_text)
+                _print_turn_footer(res)
 
+    asyncio.run(loop())
     return 0
 
 
 def cmd_ui(args: argparse.Namespace) -> int:
-    """Launch the PySide6 Desktop GUI."""
-    load_all_skills()
+    """Launch the PySide6 Desktop GUI on the Orvis graph."""
+    import uuid
     from jarvis.core.gate import SafetyGate
-    from jarvis.core.router import RuleRouter
+    from jarvis.graph.runner import BackgroundRunner
     from jarvis.io.ui import launch_ui
+    from jarvis.llm.failover import FailoverLLM
 
+    load_all_skills()
     cfg = load_config(args.config)
     # No GUI confirmation dialog yet, so sensitive tools are blocked (except the
     # configured direct-command auto-approve list) instead of prompting on a console.
-    router = RuleRouter(
-        gate=SafetyGate(
-            safe_only_mode=True,
-            direct_command_auto_approve=cfg.security.direct_command_auto_approve,
-        )
-    )
+    gate = SafetyGate(safe_only_mode=True, direct_command_auto_approve=cfg.security.direct_command_auto_approve)
+    background = BackgroundRunner(cfg, gate=gate, llm=FailoverLLM(cfg))
+    thread_id = f"ui-{uuid.uuid4()}"
 
     def handle_query(q: str) -> str:
-        d = router.route_and_execute(q)
-        return str(d.result) if d.matched else f"Echo: {q}"
+        # Called on the UI worker thread; the turn runs on the runner's own event loop.
+        return background.ask(q, thread_id, source="ui").final_text
 
     try:
         launch_ui(query_handler=handle_query)
@@ -301,6 +284,8 @@ def cmd_ui(args: argparse.Namespace) -> int:
     except Exception as exc:
         print(f"[ERROR] Failed to start desktop UI: {exc}")
         return 1
+    finally:
+        background.close()
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
@@ -308,9 +293,17 @@ def cmd_eval(args: argparse.Namespace) -> int:
     import asyncio
     from evals.runner import print_eval_summary, run_evaluations
 
+    from evals.runner import print_engine_comparison
+
     eval_file = args.file or "./evals/commands.yaml"
     try:
-        res = asyncio.run(run_evaluations(eval_file))
+        if args.compare:
+            brain_res = asyncio.run(run_evaluations(eval_file, engine="brain"))
+            graph_res = asyncio.run(run_evaluations(eval_file, engine="graph"))
+            print_eval_summary(brain_res)
+            print_eval_summary(graph_res)
+            return 0 if print_engine_comparison(brain_res, graph_res) else 1
+        res = asyncio.run(run_evaluations(eval_file, engine=args.engine))
         print_eval_summary(res)
         return 0
     except Exception as exc:
@@ -344,11 +337,17 @@ def build_parser() -> argparse.ArgumentParser:
     # eval command (evaluation benchmark)
     eval_parser = subparsers.add_parser("eval", help="Run golden evaluation benchmark suite")
     eval_parser.add_argument("--file", "-f", default="./evals/commands.yaml", help="Path to evaluation YAML file")
+    eval_parser.add_argument("--engine", choices=["graph", "brain"], default="graph",
+                             help="Orchestrator to evaluate: LangGraph graph (default) or legacy HybridBrain")
+    eval_parser.add_argument("--compare", action="store_true",
+                             help="Run both engines and report any rule/semantic routing difference")
     eval_parser.set_defaults(func=cmd_eval)
 
     # ask command (one-shot command query)
-    ask_parser = subparsers.add_parser("ask", help="Execute a query via Rule Router")
+    ask_parser = subparsers.add_parser("ask", help="Execute one query through the Orvis graph")
     ask_parser.add_argument("query", help="Command or question to process")
+    ask_parser.add_argument("--thread", default=None,
+                            help="Conversation thread name to continue (default: a fresh thread)")
     ask_parser.set_defaults(func=cmd_ask)
 
     # health command

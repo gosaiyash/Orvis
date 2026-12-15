@@ -41,7 +41,10 @@ class AgentResult(BaseModel):
 
 
 class AgentLoop:
-    """Core autonomous agent loop with multi-step tool chaining and safety controls."""
+    """Legacy agent loop with multi-step tool chaining and safety controls.
+
+    Superseded by the LangGraph agent/tools nodes (jarvis/graph); kept for HybridBrain and existing tests.
+    """
 
     def __init__(
         self,

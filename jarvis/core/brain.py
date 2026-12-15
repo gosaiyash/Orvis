@@ -45,7 +45,10 @@ class BrainDecision:
 
 
 class HybridBrain:
-    """Central decision pipeline for Jarvis."""
+    """Legacy 3-tier decision pipeline, superseded by the LangGraph graph (jarvis/graph).
+
+    Kept for the eval runner (``--engine brain``) and existing tests.
+    """
 
     def __init__(
         self,
