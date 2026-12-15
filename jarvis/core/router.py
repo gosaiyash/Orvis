@@ -20,6 +20,9 @@ from jarvis.core.registry import ToolRegistry, default_registry
 
 logger = get_logger("jarvis.router")
 
+# Words that mark a multi-part request rather than an application name.
+_COMPOUND_WORDS = {"and", "then", "play", "search", "serach", "find", "with", "for", "to"}
+
 
 class RouteDecision(BaseModel):
     """Result of a routing attempt."""
@@ -120,6 +123,19 @@ class RuleRouter:
             return "set_timer", {"seconds": seconds, "label": label.strip()}
         return None
 
+    def _match_youtube(self, text: str) -> tuple[str, dict[str, Any]] | None:
+        """'play X', '... youtube ... play X', 'search youtube for X' -> play_youtube."""
+        m = re.search(r"\bplay\s+(.+?)(?:\s+(?:on|in|from)\s+youtube)?$", text, re.IGNORECASE)
+        if m and (text.lower().startswith("play ") or "youtube" in text.lower()):
+            query = m.group(1).strip()
+            if query:
+                return "play_youtube", {"query": query}
+        m = re.search(r"\b(?:search|serach|find|look\s+up)\s+(?:on\s+)?youtube\s+(?:for\s+)?(.+)$", text, re.IGNORECASE) \
+            or re.search(r"\b(?:search|serach|find|look\s+up)\s+(?:for\s+)?(.+?)\s+on\s+youtube$", text, re.IGNORECASE)
+        if m and m.group(1).strip():
+            return "play_youtube", {"query": m.group(1).strip(), "autoplay": False}
+        return None
+
     def _match_open_app(self, text: str) -> tuple[str, dict[str, Any]] | None:
         """Extract app name from phrases like 'Open Chrome' or 'Launch Notepad'."""
         pattern = re.compile(
@@ -131,6 +147,11 @@ class RuleRouter:
             app_name = m.group(1).strip()
             # Exclude false positives like 'open url', 'open page', 'open website'
             if any(app_name.lower().startswith(prefix) for prefix in ("url", "page", "browser", "tab", "file", "website", "http", "site")):
+                return None
+            # An app name is a few words. Longer requests ("open chrome and search youtube for ...")
+            # are left to the later tiers instead of being treated as one long app name.
+            words = app_name.lower().split()
+            if len(words) > 3 or any(w in _COMPOUND_WORDS for w in words):
                 return None
             return "open_app", {"app_name": app_name}
         return None
@@ -256,6 +277,10 @@ class RuleRouter:
         if re.match(r"^open\s+github$", text, re.IGNORECASE):
             return "open_page", {"target": "home"}
 
+        # 5. 'open youtube' opens the site (it is not an installed application)
+        if re.match(r"^open\s+youtube[.!]?$", text.strip(), re.IGNORECASE):
+            return "open_url", {"url": "https://www.youtube.com"}
+
         return None
 
     def _match_custom_triggers(self, text: str) -> tuple[str, dict[str, Any]] | None:
@@ -286,6 +311,7 @@ class RuleRouter:
             self._match_time_and_date(normalized)
             or self._match_calculator(query, normalized)
             or self._match_timer(normalized)
+            or self._match_youtube(normalized)
             or self._match_web(query)
             or self._match_open_app(normalized)
             or self._match_weather(normalized)

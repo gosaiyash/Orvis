@@ -25,7 +25,7 @@ LangGraph StateGraph (jarvis/graph), SQLite checkpoints per thread
 ToolExecutor: the single path for every tool run
   validate arguments -> SafetyGate(risk x source) -> run with timeout -> append-only audit log
         |
-  registry tools (35) | search_documents (RAG) | mcp_<server>_<tool> (MCP client tools)
+  registry tools (36) | search_documents (RAG) | mcp_<server>_<tool> (MCP client tools)
 
 Orvis as an MCP server (python main.py mcp-server) exposes an allowlist of tools; each call
 goes through the same ToolExecutor with source=mcp.
@@ -64,7 +64,7 @@ goes through the same ToolExecutor with source=mcp.
 
 ---
 
-## Tool Catalog (35 Registered Tools)
+## Tool Catalog (36 Registered Tools)
 
 Risk levels as registered: **(S)** = sensitive, asks for confirmation; everything else is safe.
 
@@ -72,7 +72,7 @@ Risk levels as registered: **(S)** = sensitive, asks for confirmation; everythin
 - **System**: `open_app` (S, strict allowlist), `set_volume` (0-100%), `lock_screen` (S), `screenshot` (S)
 - **Files**: `find_file`, `read_file` (size limits, credential files blocked), `write_note` (S), `list_folder` (traversal-safe)
 - **Documents (RAG)**: `search_documents`: hybrid search over your indexed notes and workspace files, returning passages with their source file
-- **Web**: `web_search`, `get_weather`, `open_url` (UrlValidator blocks loopback, private subnets, cloud metadata SSRF)
+- **Web**: `web_search`, `get_weather`, `open_url` (UrlValidator blocks loopback, private subnets, cloud metadata SSRF), `play_youtube` ("play vari java song", "open youtube and play ...": opens the top YouTube result; "search youtube for ..." opens the results)
 - **Productivity**: `create_reminder`, `list_reminders`, `add_todo` (SQLite persistence with timezone validation)
 - **GitHub Read**: `open_page`, `list_commits` (with Asia/Kolkata timezone conversion), `list_repos`, `search_repos`, `read_repo_file`
 - **GitHub Write**: `scan_secrets`, `inspect_project`, `create_repo` (S, defaults to private), `clone_repo` (S, github.com only), `create_branch` (S), `write_project_file` (S, only `.gitignore` and `README.md`), `git_commit` (S, mandatory pre-commit secret scan), `git_push` (S, github.com only, no force-push)

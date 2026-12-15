@@ -5,6 +5,7 @@ Guards strictly against SSRF, internal network scanning, loopback, and cloud met
 
 from __future__ import annotations
 
+import re
 import urllib.parse
 import webbrowser
 from typing import Any
@@ -159,3 +160,58 @@ def open_url(url: str = "https://google.com") -> str:
     except Exception as exc:
         logger.error(f"Failed to open browser for '{url}': {exc}")
         return f"Error: Could not open URL: {exc}"
+
+
+_YOUTUBE_VIDEO_ID = re.compile(r'"videoId":"([A-Za-z0-9_-]{11})"')
+
+
+@tool(
+    description=(
+        "Play a song or video from YouTube in the default browser: searches YouTube and opens the top "
+        "result. Set autoplay=false to open the search results instead."
+    ),
+    risk="safe",
+)
+def play_youtube(query: str, autoplay: bool = True) -> str:
+    """Find a song or video on YouTube and open it in the browser.
+
+    Args:
+        query: What to play, e.g. 'vari java song' or 'lofi study music'.
+        autoplay: Open the top result's video page (default). If false, open the search results.
+    """
+    clean = " ".join(query.split())
+    if not clean:
+        return "Error: Tell me what to play on YouTube."
+    results_url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(clean)
+    target, title = results_url, None
+
+    if autoplay:
+        try:
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)",
+                "Accept-Language": "en-US,en;q=0.8",
+            }
+            with httpx.Client(timeout=10.0, follow_redirects=True, headers=headers) as client:
+                resp = client.get(results_url)
+            match = _YOUTUBE_VIDEO_ID.search(resp.text) if resp.status_code == 200 else None
+            if match:
+                target = f"https://www.youtube.com/watch?v={match.group(1)}"
+                found = re.search(r'"title":\{"runs":\[\{"text":"([^"]{1,200})"', resp.text[match.end():match.end() + 3000])
+                title = found.group(1) if found else None
+        except httpx.HTTPError as exc:
+            logger.warning(f"YouTube search failed, opening the results page instead: {exc}")
+
+    try:
+        url_validator.validate_url(target)
+    except SecurityViolationError as sec_err:
+        return f"Error: URL blocked by security policy: {sec_err}"
+    try:
+        webbrowser.open(target)
+    except Exception as exc:
+        return f"Error: Could not open the browser: {exc}"
+
+    if target == results_url:
+        note = "" if not autoplay else " (I couldn't pick the top video automatically, so choose one from the list)"
+        return f"Opened YouTube search results for '{clean}'{note}: {results_url}"
+    playing = f"'{title}'" if title else f"the top YouTube result for '{clean}'"
+    return f"Playing {playing} on YouTube: {target}"

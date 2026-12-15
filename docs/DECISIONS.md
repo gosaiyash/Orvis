@@ -96,3 +96,8 @@ Found in a real UI session: "My name is Yash" was answered with "I couldn't find
 - **Empty search arguments are filled in.** The model sometimes called `search_documents` with no arguments and gave up when validation failed. For tools whose only required argument is `query`, the agent node now uses the user's message as the query. Validation and the gate still run.
 - **`get_time` / `get_date` accept `auto`, `local` and UTC offsets** (`+05:30`, `UTC-4`), which small models send. Unknown zone names are still an error.
 - **Readable fast-path answers:** rule and semantic results are formatted as text (bulleted lists, `key: value`, friendly empty messages such as "You have no reminders."). The desktop UI escapes HTML and keeps line breaks, so tool text such as `<document ...>` is shown literally.
+- **"open youtube and play ..." (later the same day):**
+  - The rule router's `open <app>` pattern took the whole sentence as an app name. It now only claims names of up to three words without connector words (`and`, `then`, `play`, `search`, `for`, ...); longer requests go to the later tiers.
+  - New safe tool `play_youtube(query, autoplay=True)` fetches the YouTube results page, opens the first `videoId` as a watch URL (with its title in the reply), and falls back to the results page if no video can be picked. URLs pass the same `UrlValidator` as `open_url`.
+  - The rule router sends "play X", "... youtube ... play X" and "search youtube for X" to it, and "open youtube" opens the site.
+  - *Rejected:* asking the LLM to build YouTube URLs with `open_url`. The 3B model doesn't do it reliably.
